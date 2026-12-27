@@ -31,9 +31,17 @@ Primero, las que tengan `procesada: false`, de más antigua a más nueva. En `de
 
 ## 3. Ideas nuevas, solo si hay hueco
 
+**Gasta de menos a más.** Los agentes son la parte cara de la ronda.
+
+1. Solo se buscan ideas nuevas **una vez por semana** (en la ronda del lunes o si el CEO lo pide). En las demás se procesan decisiones y se termina.
+2. Primera pasada: `investigador` trae hasta 5 candidatas de tres líneas (problema, quién paga, competidor más barato), con 10 llamadas como máximo.
+3. Descarta tú las que incumplan la tesis o ya tengan una solución barata, sin lanzar otro agente.
+4. Solo las 2 mejores pasan a `critico`, en un único encargo y con las fuentes ya encontradas.
+5. No lances un agente para algo que se resuelve con una búsqueda o leyendo un archivo. No repitas una revisión si nada ha cambiado.
+
 - Si 3 o más ideas esperan decisión, **no generes ninguna**. El cuello de botella es la decisión, no las ideas.
 - La tesis manda. Una candidata tiene que aprovechar la ventaja del CEO, caber en su dinero y sus horas, y tener un camino creíble a su meta. Un campo vacío no es un límite: no lo rellenes con suposiciones para descartar ideas (el país del CEO, por ejemplo, no es su mercado). Di qué falta y pregúntalo.
-- Si hay hueco, `investigador` propone hasta 5 candidatas y `critico` las filtra. Al tablero llegan 2 como máximo. Que no llegue ninguna es un resultado válido.
+- Si hay hueco, sigue los pasos de arriba. Al tablero llegan 2 como máximo. Que no llegue ninguna es un resultado válido.
 - Antes de proponer una idea basada en una norma, comprueba si la propia norma prevé una herramienta oficial gratuita.
 - Aprende de los descartes: no repitas el patrón que el CEO ya ha rechazado.
 - Guarda también las descartadas con interés, con su motivo, para no repetirlas.
@@ -41,6 +49,7 @@ Primero, las que tengan `procesada: false`, de más antigua a más nueva. En `de
 ## 4. Cerrar
 
 - Actualiza `empresa/estado`: `{ronda, fecha: <ms>, resumen}`. Resumen de una o dos frases: qué cambió y qué se espera del CEO.
+- Anota en `empresa/estado.consumo` los tokens de cada agente lanzado (vienen en su aviso de finalización) y dilos en el resumen al CEO.
 - Haz commit y push de `trabajo/` si cambió.
 - Responde al CEO con lo que tiene que decidir. Si no hay nada, dilo en una línea.
 

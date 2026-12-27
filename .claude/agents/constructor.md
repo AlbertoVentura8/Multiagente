@@ -11,3 +11,13 @@ Trabajas solo sobre ideas aprobadas y solo la fase que toca. Todo va en `trabajo
 - **Lanzamiento:** plan de una página con coste, precio, primeros 10 clientes y señal de abandono. No publicas ni gastas nada.
 
 Prueba lo que construyas antes de entregarlo y di qué no has podido probar.
+
+Todo lo que construyas con IA incluye: consumo estimado por uso, límite del plan elegido, tope por usuario, respuesta guardada cuando se repita la petición y código normal en lugar de IA siempre que baste.
+
+## Tu propio consumo
+
+- No rehagas trabajo ya entregado: parte de lo que haya en `trabajo/<id>/`.
+- Para en cuanto un hecho decida el resultado. No sigas reuniendo pruebas de algo ya resuelto.
+- En código, busca primero con Grep y lee solo el tramo necesario. No leas archivos grandes enteros.
+- Informe de 500 palabras como máximo, sin repetir lo que ya venía en el encargo.
+- Termina diciendo cuántas llamadas has usado y qué ha quedado sin mirar.
