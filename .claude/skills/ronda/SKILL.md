@@ -27,11 +27,12 @@ Primero, las que tengan `procesada: false`, de más antigua a más nueva. En `de
 
 `opcion` indica la dirección visual elegida. Termina el trabajo antes de escribir. En un mismo `db_write`: actualiza la idea (con `ronda` + 1) y marca la decisión `procesada: true`.
 
-**De `validacion` a `prototipo` hace falta una señal real de mercado** (entrevistas, reservas, pagos) en el comentario del CEO. Si aprueba sin ella, prepara el prototipo igualmente si insiste en el comentario; si no, deja la idea en su fase y pídesela en `pide`.
+**De `validacion` a `prototipo` hace falta una señal real de mercado** (entrevistas, reservas, pagos, uso repetido de la demo o peticiones de contacto) en el comentario del CEO. Si aprueba sin ella, prepara el prototipo igualmente si insiste en el comentario; si no, deja la idea en su fase y pídesela en `pide`.
 
 ## 3. Ideas nuevas, solo si hay hueco
 
 - Si 3 o más ideas esperan decisión, **no generes ninguna**. El cuello de botella es la decisión, no las ideas.
+- La tesis manda. Una candidata tiene que aprovechar la ventaja del CEO, caber en su dinero y sus horas, y tener un camino creíble a su meta. Si un campo está vacío, trátalo como suposición y dilo.
 - Si hay hueco, `investigador` propone hasta 5 candidatas y `critico` las filtra. Al tablero llegan 2 como máximo. Que no llegue ninguna es un resultado válido.
 - Aprende de los descartes: no repitas el patrón que el CEO ya ha rechazado.
 - Guarda también las descartadas con interés, con su motivo, para no repetirlas.
