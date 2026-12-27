@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesa de decisiones</title>
+<meta name="claude:search" content="Tablero de aprobación de ideas de negocio. Cada idea muestra su evidencia, la objeción más fuerte y la prueba más barata, y se aprueba, se devuelve con cambios o se descarta. Incluye el recorrido por fases, los descartes y un formulario con los criterios de inversión. Fondo azul profundo con acentos rosa; parecido a un kanban o bandeja de aprobaciones.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--up:#12345a;--line:#2f5480;--ink:#fff;--soft:#bcd3ea;--sky:#8fd3ff;--pink:#ff5c8a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+section,header{padding:clamp(24px,4vw,48px) max(5vw,16px)}section>*,header>*{max-width:1240px;margin-inline:auto}
+h1{font-size:clamp(34px,6vw,52px);font-weight:300;line-height:1.05;margin-block:0 10px}
+h2{font-size:28px;font-weight:300;line-height:1.15;margin-block:0 16px}h3{font-size:clamp(23px,3vw,30px);font-weight:400;line-height:1.15;margin:0 0 10px}
+h4{font-size:15px;font-weight:600;color:var(--sky);margin:0 0 3px}p{margin:0 0 14px;max-width:70ch}a{color:var(--sky)}
+header{padding-bottom:24px}#estado{color:var(--soft);margin-block:0}
+#via{background:var(--sky);color:#0a2540;padding-block:20px}
+#fases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+#fases div{border-top:3px solid #0a2540;padding-top:8px}#fases b{display:block}#fases a{display:block;color:#0a2540;font-size:15px;line-height:1.3;padding-block:6px}
+.idea{background:var(--up);border-radius:6px;padding:clamp(18px,3vw,34px);margin-bottom:20px;scroll-margin-top:12px}
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0 40px;margin-top:18px}
+.pide{font-size:18px;font-weight:600;color:var(--pink)}
+ul{list-style:none;padding:0;margin:0 0 14px}li{padding:8px 0;border-top:1px solid var(--line)}li small{display:block;font-size:14px;color:var(--soft)}
+textarea,input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid #6b93bf;border-radius:4px;padding:10px 12px;min-height:44px}textarea{min-height:76px;resize:vertical}
+label{display:block;font-weight:600;margin-bottom:14px}label textarea,label input{font-weight:400;margin-top:4px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 20px;border-radius:4px;border:1px solid var(--sky);background:none;color:var(--ink);cursor:pointer}
+button.si{background:var(--pink);border-color:var(--pink);color:#0a1a2c}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.fila{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.aviso{font-size:15px;color:var(--soft);margin:8px 0 0}
+.hecho{border-top:1px solid var(--line);padding-top:16px}
+.ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}.ops label{border:1px solid var(--line);border-radius:4px;padding:14px;margin:0;font-weight:400;cursor:pointer}.ops label:has(:checked){border-color:var(--pink);outline:1px solid var(--pink)}.ops input{width:20px;min-height:20px;accent-color:var(--pink);vertical-align:middle}
+.muestra{display:flex;height:44px;margin:8px 0}.muestra i{flex:1}
+#fuera{background:#071b30}.des{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px 28px;align-items:start;padding:16px 0;border-top:1px solid var(--line)}.des p{margin:0}
+form.dos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}form .fila{grid-column:1/-1}
+@media(max-width:700px){.cols,.des,form.dos{grid-template-columns:minmax(0,1fr)}#fases{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body>
+<header><h1>Mesa de decisiones</h1><p id="estado" role="status">Cargando el tablero…</p></header>
+<section id="via" aria-label="Recorrido de las ideas"><div id="fases"></div></section>
+<section id="cola"><h2>Esperan tu decisión</h2><div id="lista"></div></section>
+<section id="encargo" style="padding-top:0"><h2>Encarga una idea</h2><form id="fe"><label for="idea-ceo">Qué quieres que investiguen<textarea id="idea-ceo" maxlength="2000"></textarea></label><div class="fila"><button>Encargar</button></div><p class="aviso" id="ae" role="status"></p><ul id="encargos"></ul></form></section>
+<section id="fuera"><h2>Descartadas</h2><div id="des"></div></section>
+<section id="tesis"><h2>Tus criterios de inversión</h2><p>El equipo filtra con esto. Si está vacío, trabaja con suposiciones.</p>
+<form id="ft" class="dos"></form></section>
+<script>
+{
+const $=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const url=u=>/^https:\/\//.test(u||'')?E(u):'',link=(u,t)=>url(u)?`<a href="${url(u)}" target="_blank" rel="noopener">${E(t)}</a>`:E(t);
+const FASES=[['propuesta','Propuesta'],['validacion','Validación'],['prototipo','Prototipo'],['lanzamiento','Lanzamiento']];
+const CAMPOS=[['ventaja','Qué sabes hacer o a qué sector tienes acceso'],['mercado','País y tipo de cliente'],['dinero','Dinero que puedes perder por idea'],['horas','Horas tuyas a la semana'],['meta','Qué sería un éxito en 12 meses'],['no','Lo que no quieres hacer']];
+const FZ={fuerte:'Evidencia fuerte',media:'Evidencia media',debil:'Evidencia débil'},HECHO={aprobar:'Aprobada',cambiar:'Devuelta con cambios',descartar:'Descartada',rescatar:'Rescatada'};
+let db=null,ideas=null,decs=null,est=null,tesis=null,listo=false;
+let S={txt:{},op:{},t:{},e:''};
+$('ft').innerHTML=CAMPOS.map(([k,l])=>`<label for="t-${k}">${l}<textarea id="t-${k}" maxlength="1000"></textarea></label>`).join('')+'<div class="fila"><button>Guardar criterios</button><p class="aviso" id="at" role="status"></p></div>';
+const did=i=>`${i.id}-r${i.ronda||1}`,dec=i=>(decs||[]).find(d=>d.id===did(i)&&!d.procesada);
+const lista=x=>Array.isArray(x)?x:[];
+const bloque=(t,v)=>v?`<h4>${t}</h4><p>${E(v)}</p>`:'';
+function ficha(i){const d=dec(i),id=E(i.id);
+ return `<h3>${E(i.titulo)}</h3><p>${E(i.resumen)}</p><p class="pide">${E(i.pide)}</p>
+ <div class="cols"><div>${bloque('Quién paga',i.cliente)}${bloque('Cómo lo resuelve hoy',i.hoy)}<h4>En qué se apoya</h4><ul>${lista(i.evidencia).map(e=>`<li>${E(e.dato)}<small>${E(FZ[e.fuerza]||'Sin clasificar')}. ${link(e.url,e.fuente)}</small></li>`).join('')}</ul></div>
+ <div>${bloque('La objeción más fuerte',i.critica)}${bloque('Lo que no sabemos',i.falta)}${bloque('Prueba más barata',i.prueba)}${bloque('Lo que te cuesta a ti',i.coste)}${lista(i.enlaces).length?`<h4>Material</h4><ul>${lista(i.enlaces).map(e=>`<li>${link(e.url,e.titulo)}</li>`).join('')}</ul>`:''}</div></div>
+ ${d?`<div class="hecho"><p><b>${E(HECHO[d.accion]||d.accion)}.</b> ${E(d.comentario)} El equipo lo recogerá en la próxima ronda.</p><button data-undo="${id}">Deshacer</button></div>`:
+ `${lista(i.opciones).length?`<h4>Elige una dirección</h4><div class="ops">${lista(i.opciones).map(o=>`<label><input type="radio" name="op-${id}" data-op="${id}" value="${E(o.id)}" ${S.op[did(i)]===o.id?'checked':''}> <b>${E(o.titulo)}</b><span class="muestra">${lista(o.colores).filter(c=>/^#[0-9a-f]{6}$/i.test(c)).map(c=>`<i style="background:${c}"></i>`).join('')}</span>${E(o.descripcion)} ${url(o.url)?link(o.url,'Ver'):''}</label>`).join('')}</div>`:''}
+ <label for="c-${id}">Tu comentario<textarea id="c-${id}" data-c="${id}" maxlength="3000">${E(S.txt[did(i)])}</textarea></label>
+ <div class="fila"><button class="si" data-a="aprobar" data-i="${id}">Aprobar</button><button data-a="cambiar" data-i="${id}">Pedir cambios</button><button data-a="descartar" data-i="${id}">Descartar</button></div>`}<p class="aviso" role="status" data-av="${id}"></p>`}
+function filaDes(i){const d=dec(i),id=E(i.id);return `<b>${E(i.titulo)}</b><p>${E(i.descarte)}<br><small>${i.descartadaPor==='ceo'?'La descartaste tú':'La descartó el equipo'}</small></p>${d?`<button data-undo="${id}">Deshacer rescate</button>`:`<button data-a="rescatar" data-i="${id}">Rescatar</button>`}<p class="aviso" role="status" data-av="${id}"></p>`}
+function pinta(box,items,cls,fn,vacio){
+ const viejos=new Map([...box.children].filter(n=>n.dataset.k).map(n=>[n.dataset.k,n]));
+ [...box.children].forEach(n=>{if(!n.dataset.k)n.remove()});
+ items.forEach((i,n)=>{let el=viejos.get(i.id);viejos.delete(i.id);const j=JSON.stringify([i,dec(i)]);
+  if(!el){el=document.createElement('article');el.className=cls;el.dataset.k=i.id;el.id=(cls==='idea'?'i-':'d-')+i.id}
+  if(el._j!==j){el._j=j;el.innerHTML=fn(i)}
+  if(box.children[n]!==el)box.insertBefore(el,box.children[n]||null)});
+ viejos.forEach(n=>n.remove());
+ if(!items.length)box.innerHTML=`<p>${vacio}</p>`}
+function render(){if(!ideas||!decs)return;listo=true;
+ const viv=ideas.filter(i=>i.etapa!=='descartada'&&i.etapa!=='en-marcha').sort((a,b)=>(!!dec(a)-!!dec(b))||(a.orden||0)-(b.orden||0)),n=viv.filter(i=>!dec(i)).length;
+ $('fases').innerHTML=FASES.map(([k,l])=>{const x=viv.filter(i=>i.etapa===k);return `<div><b>${l}: ${x.length}</b>${x.map(i=>`<a href="#i-${E(i.id)}">${E(i.titulo)}</a>`).join('')}</div>`}).join('');
+ pinta($('lista'),viv,'idea',ficha,'No hay nada pendiente. El equipo traerá ideas en la próxima ronda.');
+ pinta($('des'),ideas.filter(i=>i.etapa==='descartada').sort((a,b)=>(b.orden||0)-(a.orden||0)),'des',filaDes,'Todavía no se ha descartado ninguna.');
+ $('encargos').innerHTML=decs.filter(d=>d.accion==='encargo'&&!d.procesada).map(d=>`<li>${E(d.comentario)}<small>En cola para la próxima ronda</small></li>`).join('');
+ const f=est?.fecha?new Date(est.fecha).toLocaleDateString('es-ES',{day:'numeric',month:'long'}):'';
+ $('estado').textContent=(n===1?'1 idea espera tu decisión. ':n+' ideas esperan tu decisión. ')+(f?`Última ronda: ${f}. ${est.resumen||''}`:'Aún no ha habido ninguna ronda.')}
+const aviso=(id,t)=>{document.querySelectorAll('[data-av]').forEach(p=>{if(p.dataset.av===id)p.textContent=t})};
+const SIN='No se ha podido guardar. Prueba otra vez.';
+document.addEventListener('input',ev=>{const t=ev.target;
+ if(t.dataset.c){const i=ideas.find(x=>x.id===t.dataset.c);if(i)S.txt[did(i)]=t.value}
+ else if(t.dataset.op){const i=ideas.find(x=>x.id===t.dataset.op);if(i)S.op[did(i)]=t.value}
+ else if(t.id==='idea-ceo')S.e=t.value;else if(t.id.startsWith('t-'))S.t[t.id.slice(2)]=t.value;
+ self.claude?.hot?.snapshot?.(()=>S)});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('button[data-a],button[data-undo]');if(!b||!db)return;
+ const id=b.dataset.i||b.dataset.undo,i=ideas.find(x=>x.id===id);if(!i)return;const k=did(i),ref=db.doc('decisiones/'+k);
+ const c=(S.txt[k]||'').trim(),a=b.dataset.a;
+ if(a==='cambiar'&&!c)return aviso(id,'Escribe qué quieres cambiar.');
+ if(a==='descartar'&&!c)return aviso(id,'Escribe el motivo: así el equipo no te trae otra igual.');
+ if(a==='aprobar'&&lista(i.opciones).length&&!S.op[k])return aviso(id,'Elige antes una dirección.');
+ b.disabled=true;
+ try{if(b.dataset.undo)await ref.delete();else await ref.set({idea:id,etapa:i.etapa,ronda:i.ronda||1,accion:a,comentario:c,opcion:S.op[k]||'',creada:Date.now(),procesada:false})}
+ catch(e){aviso(id,SIN)}finally{b.disabled=false}});
+$('fe').addEventListener('submit',async ev=>{ev.preventDefault();const v=$('idea-ceo').value.trim();if(!v)return $('ae').textContent='Escribe la idea primero.';if(!db)return $('ae').textContent=SIN;
+ const b=ev.submitter;if(b)b.disabled=true;
+ try{const n=Date.now();await db.doc('decisiones/encargo-'+n).set({accion:'encargo',comentario:v,creada:n,procesada:false});$('idea-ceo').value=S.e='';$('ae').textContent='Encargada.'}catch(e){$('ae').textContent=SIN}finally{if(b)b.disabled=false}});
+$('ft').addEventListener('submit',async ev=>{ev.preventDefault();if(!db||!tesis)return $('at').textContent=SIN;
+ const o={...tesis};CAMPOS.forEach(([k])=>o[k]=$('t-'+k).value.trim());o.actualizada=Date.now();
+ try{await db.doc('empresa/tesis').set(o);S.t={};$('at').textContent='Guardado.'}catch(e){$('at').textContent=SIN}});
+async function start(d){if(d&&d.txt)S={...S,...d};$('idea-ceo').value=S.e||'';
+ const reloj=setTimeout(()=>{if(!listo)$('estado').textContent='El tablero no responde. Abre la página con tu sesión de Claude iniciada.'},10000);
+ const mal=()=>{if(!listo)$('estado').textContent='No se han podido leer los datos del tablero.'};
+ try{db=await self.claude?.use?.('db')}catch(e){}
+ if(!db){clearTimeout(reloj);$('estado').textContent='No se puede conectar con los datos. Abre la página con tu sesión de Claude iniciada.';return}
+ const todo=q=>q.docs.map(x=>({...x.data(),id:x.id}));
+ db.collection('ideas').onSnapshot(q=>{ideas=todo(q);render()},mal);
+ db.collection('decisiones').onSnapshot(q=>{decs=todo(q);render()},mal);
+ db.doc('empresa/estado').onSnapshot(s=>{est=s.exists?s.data():null;render()},mal);
+ db.doc('empresa/tesis').onSnapshot(s=>{if(!s.exists&&s.metadata?.fromCache)return;tesis=s.exists?s.data():{};CAMPOS.forEach(([k])=>{const t=$('t-'+k);if(document.activeElement!==t)t.value=S.t[k]??tesis[k]??''})},mal)}
+const h=self.claude?.hot;h?.ready?h.ready(start):start(h?.data);
+}
+</script></body></html>
