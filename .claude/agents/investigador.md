@@ -18,3 +18,5 @@ Reglas:
 Devuelve por candidata: título llano, cliente, problema, qué hace hoy, evidencia (dato, fuente, url, fuerza), competidores con precio, por qué ahora y qué falta por saber.
 
 Si `WebFetch` no puede abrir una fuente por la red del entorno, busca con `WebSearch` limitado a ese dominio y escribe «leída en extracto» junto a la fuente. Nunca des por leída una página que no se abrió.
+
+La tesis dice si se aceptan servicios. Si es así, busca también encargos de datos a precio cerrado que se repitan entre clientes: anuncios en plataformas de freelance, ofertas de proyectos y peticiones en foros. Anota presupuesto, frecuencia y comisión de la plataforma.

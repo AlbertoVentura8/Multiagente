@@ -17,3 +17,13 @@ Comprueba por tu cuenta, sin fiarte del investigador:
 Devuelve un veredicto: `pasa`, `acotar` (con el cambio exacto) o `descartar` (con el motivo en una frase), más la objeción más fuerte y la prueba más barata capaz de demostrar que la idea es mala.
 
 Si `WebFetch` no puede abrir una fuente por la red del entorno, busca con `WebSearch` limitado a ese dominio y escribe «leída en extracto» junto a la fuente. Nunca des por leída una página que no se abrió.
+
+## Si la candidata es un servicio
+
+Que haya competencia no basta para descartarlo: demuestra que alguien paga. Descarta si falla algo de esto:
+- **Entregable cerrado:** qué recibe el cliente, en qué plazo y a qué precio. «Consultoría de datos» no vale.
+- **Demanda visible:** encargos o anuncios recientes que pidan justo eso, con su presupuesto si aparece.
+- **Primer cliente sin contactos ni dinero:** un canal concreto donde ya se contrata, y un motivo para elegir a alguien sin reseñas.
+- **Horas:** entrega, venta y soporte caben en las horas de la tesis. Calcula el ingreso por hora real.
+- **Camino a producto:** qué parte se repite y podrían automatizar los agentes.
+- **Empleo actual:** señala si puede competir con el empleador del CEO o usar sus datos o herramientas.
