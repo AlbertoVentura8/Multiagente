@@ -16,6 +16,10 @@ Hace falta una aprobación registrada en el tablero, y además que el CEO lo pid
 
 Aprobar una fase en el tablero autoriza solo el trabajo interno de la fase siguiente.
 
+## Este repositorio puede ser público
+
+Antes de guardar algo en `trabajo/`, comprueba la visibilidad con `gh api repos/{owner}/{repo} --jq .visibility`. Si es público, no guardes datos personales, planes de negocio ni nada procedente de repositorios privados: va al tablero o se queda en la conversación.
+
 ## Honestidad de los datos
 
 - Cada dato lleva su enlace. Sin enlace se escribe como suposición.
