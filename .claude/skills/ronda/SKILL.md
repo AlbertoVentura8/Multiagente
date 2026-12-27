@@ -32,7 +32,7 @@ Primero, las que tengan `procesada: false`, de más antigua a más nueva. En `de
 ## 3. Ideas nuevas, solo si hay hueco
 
 - Si 3 o más ideas esperan decisión, **no generes ninguna**. El cuello de botella es la decisión, no las ideas.
-- La tesis manda. Una candidata tiene que aprovechar la ventaja del CEO, caber en su dinero y sus horas, y tener un camino creíble a su meta. Si un campo está vacío, trátalo como suposición y dilo.
+- La tesis manda. Una candidata tiene que aprovechar la ventaja del CEO, caber en su dinero y sus horas, y tener un camino creíble a su meta. Un campo vacío no es un límite: no lo rellenes con suposiciones para descartar ideas (el país del CEO, por ejemplo, no es su mercado). Di qué falta y pregúntalo.
 - Si hay hueco, `investigador` propone hasta 5 candidatas y `critico` las filtra. Al tablero llegan 2 como máximo. Que no llegue ninguna es un resultado válido.
 - Aprende de los descartes: no repitas el patrón que el CEO ya ha rechazado.
 - Guarda también las descartadas con interés, con su motivo, para no repetirlas.
