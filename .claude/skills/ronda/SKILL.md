@@ -46,7 +46,18 @@ Primero, las que tengan `procesada: false`, de más antigua a más nueva. En `de
 - Aprende de los descartes: no repitas el patrón que el CEO ya ha rechazado.
 - Guarda también las descartadas con interés, con su motivo, para no repetirlas.
 
-## 4. Cerrar
+## 4. Promoción, una vez por semana
+
+Solo para productos que ya existen y cuyo CEO la haya pedido. En la ronda del lunes:
+
+1. Lee el plan de promoción del producto. Está en su repositorio privado, en `docs/promocion/`, no aquí.
+2. Prepara las piezas de la semana siguiente (vídeo, imagen y texto) con el generador que haya allí, y míralas antes de entregarlas.
+3. Pide al CEO los números de lo ya publicado: visitas por red, cuántos crearon algo y cuántos invitaron. Con ellos, repite lo que funciona y retira lo que no. Sin números, no inventes conclusiones.
+4. Una vez al mes, propón una vía nueva de promoción, con su coste y su umbral de abandono.
+
+Las cuentas las abre y las publica el CEO. Nada de testimonios, cifras de usuarios ni comentarios falsos, ni mensajes en masa.
+
+## 5. Cerrar
 
 - Actualiza `empresa/estado`: `{ronda, fecha: <ms>, resumen}`. Resumen de una o dos frases: qué cambió y qué se espera del CEO.
 - Anota en `empresa/estado.consumo` los tokens de cada agente lanzado (vienen en su aviso de finalización) y dilos en el resumen al CEO.
