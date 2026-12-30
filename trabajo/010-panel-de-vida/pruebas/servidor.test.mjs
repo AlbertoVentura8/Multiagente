@@ -31,6 +31,10 @@ test('la prueba rápida del iPhone: importe y comercio en un formulario', async 
   A.match(await dos('6,10 €', 'Panadería Sol'), /^6,10\s€, Panadería Sol\./); A.match(await dos('€7.20', 'Bar\nLa Esquina', FormData), /^7,20\s€, Bar La Esquina\./); A.match(await dos('8,30', 'Kiosco', FormData), /^8,30\s€, Kiosco\./);
   A.match(await diario(JSON.stringify({ comercio: 'Cine', importe: 9.4 }), { 'Content-Type': 'application/json' }), /^9,40\s€, Cine\./); A.equal(await dos('', 'Nada', FormData), 'No lo entiendo: sin importe | Nada'); await pon({ sinDudas: true }); A.equal((await datos()).apuntes.length, n + 4);
 });
+test('entiende el importe con el iPhone en español o en inglés', async () => {
+  const antes = (await datos()).apuntes.length, casos = [['1,41 €', '1,41'], ['€1.42', '1,42'], ['€1,43', '1,43'], ['€1,234.50', '1.234,50'], ['1.235,50 €', '1.235,50'], ['€1,236', '1.236'], ['EUR 3.20', '3,20'], ['3,21\u00a0€', '3,21']];
+  for (const [i, x] of casos) { const f = new FormData(); f.append('importe', i); f.append('comercio', 'Idioma'); const t = await pide('/diario', { method: 'POST', body: f }).then(r => r.text()); A.ok(t.startsWith(`${x}\u00a0€, Idioma.`), `${i} → ${t}`); } A.equal((await datos()).apuntes.length, antes + casos.length);
+});
 test('aprende su dirección cuando entran por Tailscale, y solo entonces', async () => {
   const con = (h, sin) => pide('/resumen', { sin, headers: { 'X-Forwarded-Host': h } }); await con('casa.tail1.ts.net', true); await con('malo.example.com'); await con('x.ts.net.example.com'); A.equal((await datos()).direccion, ''); await con('casa.tail1.ts.net'); A.equal((await datos()).direccion, 'https://casa.tail1.ts.net');
 });
