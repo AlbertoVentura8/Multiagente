@@ -123,10 +123,10 @@
 
   /* ── El mes: ritmo frente a los meses anteriores y a cuánto apunta ── */
   const finMes = f => new Date(+f.slice(0, 4), +f.slice(5, 7), 0).getDate(), mesMenos = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 - n, 1, 12); return iso(d).slice(0, 7); };
-  const acumula = (l, m) => { const n = finMes(m + '-01'), v = Array(n).fill(0); for (const x of l) if (x.f.startsWith(m) && x.i < 0 && !x.fijo && x.cat !== 'nada') v[+x.f.slice(8) - 1] -= x.i; let a = 0; return v.map(x => red(a += x)); };
+  const acumula = (l, m, sin) => { const n = finMes(m + '-01'), v = Array(n).fill(0); for (const x of l) if (x.f.startsWith(m) && x.i < 0 && !x.fijo && x.cat !== 'nada' && !sin?.has(x.f)) v[+x.f.slice(8) - 1] -= x.i; let a = 0; return v.map(x => red(a += x)); };
   const ritmo = (P, hoy) => {
     const m = hoy.slice(0, 7), d = +hoy.slice(8), n = finMes(hoy), va = acumula(P.l, m).slice(0, d), ant = [];
-    for (let i = 1; i <= 12; i++) { const x = mesMenos(m, i); if (!P.desde || P.desde > x + '-04') break; ant.push(acumula(P.l, x)); }
+    for (let i = 1; i <= 12; i++) { const x = mesMenos(m, i); if (!P.desde || P.activo > x + '-04') break; if ([...P.viaje].filter(f => f.startsWith(x)).length > 6) continue; ant.push(acumula(P.l, x, P.viaje)); }
     const en = (a, i) => a[Math.min(i, a.length) - 1], llevo = va[d - 1] || 0;
     if (ant.length < 3) return { m, d, n, va, llevo, meses: ant.length, banda: null };
     const banda = Array.from({ length: n }, (_, i) => { const l = ant.map(a => i + 1 === n ? a.at(-1) : en(a, i + 1)); return { lo: cuantil(l, .2), md: mediana(l), hi: cuantil(l, .8) }; });
@@ -142,10 +142,13 @@
     const ev0 = evs[0]?.ini.slice(0, 10), ini = a0 > mas(hoy, -tope) ? a0 : mas(hoy, -tope);
     for (let f = ini; f <= hoy; f = mas(f, 1)) {
       const s = cS.get(f) || {}, p = pagos.get(f), hay = P.desde && f >= P.desde && f <= P.hasta, w = dia(f).getDay();
-      t.push({ f, w, finde: w === 0 || w === 6, sue: s.sue, pas: s.pas, g: hay ? p?.g || 0 : undefined, fuera: hay ? p?.fuera || 0 : undefined, com: hay ? p?.com || 0 : undefined, fijo: hay ? p?.fijo || 0 : undefined, entra: p?.entra || 0, n: p?.n || 0, ult: p?.ult, occ: ev0 && f >= ev0 ? M.horas(evs, f) : undefined, plan: ev0 && f >= ev0 ? !M.tardeLibre(evs, f) : undefined, llueve: tiempo[f] ? tiempo[f].llu >= 1 : undefined });
+      t.push({ f, w, ...(hay && f < P.activo && { antes: true }), ...(P.viaje.has(f) && { viaje: true }), finde: w === 0 || w === 6, sue: s.sue, pas: s.pas, g: hay ? p?.g || 0 : undefined, fuera: hay ? p?.fuera || 0 : undefined, com: hay ? p?.com || 0 : undefined, fijo: hay ? p?.fijo || 0 : undefined, entra: p?.entra || 0, n: p?.n || 0, ult: p?.ult, occ: ev0 && f >= ev0 ? M.horas(evs, f) : undefined, plan: ev0 && f >= ev0 ? !M.tardeLibre(evs, f) : undefined, llueve: tiempo[f] ? tiempo[f].llu >= 1 : undefined });
     }
     return t;
   };
+
+  /* Lo que suele costar un lunes: la media, y cuántos lunes se gasta algo. */
+  const costumbre = (t, d) => { const w = dia(d).getDay(), l = t.filter(x => x.w === w && x.f < d && x.f >= mas(d, -180) && x.g !== undefined && !x.antes && !x.viaje).map(x => x.g); return l.length >= 5 ? { n: l.length, con: l.filter(Boolean).length, media: M.comun(l) } : null; };
 
   /* ── Patrones: ¿pasa de verdad o es casualidad? ──
      Compara la media de dos grupos de días y baraja los días 2.000 veces, siempre lunes con lunes, martes con martes…,
@@ -175,7 +178,7 @@
     ['tarde', 'sueD', 'si', 0, 'Sueño de esa noche', horas, () => 'Último pago después de las 22:00', 'Antes'],
   ];
   const patrones = t => {
-    const f = t.slice(0, -1).map((x, i) => ({ ...x, sueD: t[i + 1].sue, tarde: x.ult ? x.ult >= '22:00' : undefined })), cob = f.map(x => x.entra), gr = cuantil(cob.filter(Boolean), .75);
+    const f = t.slice(0, -1).map((x, i) => ({ ...x, ...((x.antes || x.viaje) && { g: undefined, fuera: undefined, com: undefined }), sueD: t[i + 1].sue, tarde: x.ult ? x.ult >= '22:00' : undefined })), cob = f.map(x => x.entra), gr = cuantil(cob.filter(Boolean), .75);
     const dias = f.map((x, i) => gr >= 300 && cob[i] >= gr * .8 ? i : -1).filter(i => i >= 0); if (dias.length >= 3) f.forEach((x, i) => { if (x.g !== undefined && i >= dias[0]) x.cobro = dias.some(d => i - d >= 0 && i - d < 5); });
     const r = [];
     for (const [cx, cy, modo, paso, que, fmt, si, no] of PREGUNTAS) {
@@ -212,11 +215,11 @@
     const l = P.l.filter(m => m.f.startsWith(a) && m.cat !== 'nada'), sal = l.filter(m => m.i < 0), dd = sal.filter(m => !m.fijo), dias = t.filter(x => x.f.startsWith(a)), con = dias.filter(x => x.g !== undefined);
     const mes = Array.from({ length: 12 }, (_, i) => { const m = `${a}-${p2(i + 1)}`; return { m, dia: red(-dd.filter(x => x.f.startsWith(m)).reduce((s, x) => s + x.i, 0)) || 0, fijo: red(-sal.filter(x => x.fijo && x.f.startsWith(m)).reduce((s, x) => s + x.i, 0)) || 0 }; });
     const g = new Map(); for (const m of dd) if (!['bizum', 'efectivo'].includes(m.cat)) { const x = g.get(m.k) || { n: M.nombre(m.c), v: 0, t: 0 }; x.v++; x.t -= m.i; g.set(m.k, x); }
-    let racha = 0, mejor = { n: 0 }; for (const x of con) { racha = x.g ? 0 : racha + 1; if (racha > mejor.n) mejor = { n: racha, f: x.f }; }
+    let racha = 0, mejor = { n: 0 }; const vale = con.filter(x => !x.antes); for (const x of vale) { racha = x.g ? 0 : racha + 1; if (racha > mejor.n) mejor = { n: racha, f: x.f }; }
     const caro = [...con].sort((x, y) => y.g - x.g)[0], sue = dias.filter(x => x.sue !== undefined), pas = dias.filter(x => x.pas !== undefined);
     const top = caro ? dd.filter(m => m.f === caro.f).sort((x, y) => x.i - y.i)[0] : null;
-    const sem = [1, 2, 3, 4, 5, 6, 0].map(w => media(con.filter(x => x.w === w).map(x => x.g)));
-    return { mes, dia: red(-dd.reduce((s, m) => s + m.i, 0)) || 0, fijo: red(-sal.filter(m => m.fijo).reduce((s, m) => s + m.i, 0)) || 0, entra: red(l.filter(m => m.i > 0).reduce((s, m) => s + m.i, 0)), pagos: dd.length, dias: con.length, caro, top, sitio: [...g.values()].sort((x, y) => y.v - x.v)[0], racha: mejor, sem, sue: sue.length >= 14 ? media(sue.map(x => x.sue)) : null, pas: pas.length >= 14 ? media(pas.map(x => x.pas)) : null, mejorPas: [...pas].sort((x, y) => y.pas - x.pas)[0] };
+    const sem = [1, 2, 3, 4, 5, 6, 0].map(w => M.comun(vale.filter(x => x.w === w && !x.viaje).map(x => x.g)));
+    return { mes, media: vale.length ? vale.reduce((s, x) => s + x.g, 0) / vale.length : 0, dia: red(-dd.reduce((s, m) => s + m.i, 0)) || 0, fijo: red(-sal.filter(m => m.fijo).reduce((s, m) => s + m.i, 0)) || 0, entra: red(l.filter(m => m.i > 0).reduce((s, m) => s + m.i, 0)), pagos: dd.length, dias: con.length, caro, top, sitio: [...g.values()].sort((x, y) => y.v - x.v)[0], racha: mejor, sem, sue: sue.length >= 14 ? media(sue.map(x => x.sue)) : null, pas: pas.length >= 14 ? media(pas.map(x => x.pas)) : null, mejorPas: [...pas].sort((x, y) => y.pas - x.pas)[0] };
   };
 
   const CIUDADES = { 'A Coruña': [43.36, -8.41], Albacete: [38.99, -1.86], Alicante: [38.35, -.48], Almería: [36.84, -2.46], Badajoz: [38.88, -6.97], Barcelona: [41.39, 2.17], Bilbao: [43.26, -2.93], Burgos: [42.34, -3.7], Cádiz: [36.53, -6.29], Córdoba: [37.88, -4.78], Gijón: [43.53, -5.66], Granada: [37.18, -3.6], Huelva: [37.26, -6.95], 'Las Palmas': [28.12, -15.43], León: [42.6, -5.57], Logroño: [42.47, -2.45], Madrid: [40.42, -3.7], Málaga: [36.72, -4.42], Murcia: [37.99, -1.13], Oviedo: [43.36, -5.85], Palma: [39.57, 2.65], Pamplona: [42.81, -1.65], Salamanca: [40.97, -5.66], 'San Sebastián': [43.32, -1.98], 'Santa Cruz de Tenerife': [28.46, -16.25], Santander: [43.46, -3.81], Sevilla: [37.39, -5.98], Toledo: [39.86, -4.03], Valencia: [39.47, -.38], Valladolid: [41.65, -4.72], Vigo: [42.24, -8.72], Vitoria: [42.85, -2.67], Zaragoza: [41.65, -.88] };
@@ -255,5 +258,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);

@@ -116,7 +116,7 @@
   const REGLAS = [
     ['nada', /traspaso|entre (mis )?cuentas|liquidacion.*tarjeta/],
     ['subs', /netflix|spotify|\bhbo|disney|dazn|filmin|icloud|apple\.com|google (one|play|storage)|youtube|openai|chatgpt|claude\.ai|anthropic|prime video|amazon prime|audible|playstation|xbox|nintendo|patreon|dropbox|notion|adobe/],
-    ['fuera', /glovo|uber ?\*? ?eats|just ?eat|deliveroo|restaur|\bbar\b|cafe|cervec|pizz|burger|mcdonald|telepizza|kebab|sushi|taberna|asador|panader|pasteler|starbucks|100 montaditos|\bvips\b|goiko|heladeri|churreri/],
+    ['fuera', /glovo|uber ?\*? ?eats|just ?eat|deliveroo|restaur|\bbar\b|cafe|cervec|pizz|burger|mcdonald|telepizza|kebab|sushi|taberna|asador|panader|pasteler|starbucks|100 montaditos|sandwich|parrilla|empanad|\bvips\b|goiko|heladeri|churreri/],
     ['super', /mercadona|\blidl|carrefour|\baldi\b|consum\b|eroski|alcampo|ahorramas|gadis|froiz|\bdia\b|supermerc|hipercor|bonpreu|caprabo|mercado|fruteri|carniceri|\bbm\b|condis|\bspar\b/],
     ['transporte', /renfe|ouigo|iryo|\buber\b|cabify|\bbolt\b|freenow|\btaxi|repsol|cepsa|moeve|\bbp\b|shell|galp|plenoil|ballenoil|gasolin|metro|\bemt\b|\btmb\b|autobus|\balsa\b|parking|aparcam|peaje|autopista|vueling|ryanair|iberia|blablacar/],
     ['casa', /alquiler|hipoteca|comunidad (de )?prop|endesa|iberdrola|naturgy|holaluz|octopus|totalenergies|\bagua|canal de isabel|movistar|vodafone|orange|\bdigi\b|masmovil|pepephone|yoigo|\bo2\b|seguro|mapfre|\bibi\b/],
@@ -126,7 +126,9 @@
     ['efectivo', /cajero|reintegro|efectivo|retirada/],
     ['bizum', /bizum|transferencia|transf\b/],
   ];
-  const limpio = c => String(c).replace(/^(compra( en| con tarjeta)?|pago (en|con tarjeta( en)?|movil en)|recibo( de)?|cargo( por)?|adeudo( de)?|tarjeta)\s*:?\s+/i, '')
+  /* Trade Republic añade el importe en la otra moneda y el cambio; las pasarelas de pago, su nombre delante. */
+  const CAMBIO = /,?\s*-?[\d.,]+\s*(?:[A-Z]{3}|[$£¥])\s*,\s*(?:exchange rate|tipo de cambio|wechselkurs).*$/i, PASARELA = /^(merpago|mercado ?pago|paypal|sumup|sq|zettle|izettle|iz|stripe|payu|dlo|sp)\s*\*+\s*(?=\S)/i;
+  const limpio = c => String(c).replace(CAMBIO, '').replace(PASARELA, '').replace(/^(compra( en| con tarjeta)?|pago (en|con tarjeta( en)?|movil en)|recibo( de)?|cargo( por)?|adeudo( de)?|tarjeta)\s*:?\s+/i, '')
     .replace(/,?\s*(tarj(eta)?\.?\s*:?\s*[\d*x]+.*|n[ºo°]\s*recibo.*|ref\.?.*|mandato.*)$/i, '').replace(/[*#]?\s*\b\d{4,}\b.*/, '').replace(/[\s,.;:*-]+$/, '').trim() || String(c);
   /* «MERCADONA» se lee peor que «Mercadona»: los bancos gritan. */
   const nombre = c => { const t = limpio(c); return /[a-záéíóúñ]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s.&/(-])([a-záéíóúñ])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|El|Los|Y|En) (?=\S)/g, x => x.toLowerCase()); };
@@ -167,10 +169,21 @@
   };
   const bancos = movs => { const r = new Map(); for (const m of movs) { const k = m.b || ''; const x = r.get(k) || { b: k, n: 0, desde: m.f, hasta: m.f }; x.n++; if (m.f < x.desde) x.desde = m.f; if (m.f > x.hasta) x.hasta = m.f; r.set(k, x); } return [...r.values()].sort((a, b) => b.n - a.n); };
 
+  /* Días de viaje: pagos en otra moneda casi seguidos. Una suscripción suelta en dólares no es un viaje. */
+  const viajes = l => {
+    const f = l.filter(m => m.i < 0 && !m.fijo && m.cat !== 'nada' && CAMBIO.test(m.c)).map(m => m.f), sale = new Set(); let a = 0;
+    for (let n = 1; n <= f.length; n++) if (n === f.length || entre(f[n - 1], f[n]) > 4) { if (n - a >= 4 && f[a] !== f[n - 1]) for (let d = f[a]; d <= f[n - 1]; d = mas(d, 1)) sale.add(d); a = n; }
+    return sale;
+  };
+  /* Desde cuándo se usa la cuenta para gastar: los meses de antes, casi vacíos, hundirían cualquier media. */
+  const empieza = l => { const f = l.filter(m => m.i < 0 && !m.fijo && m.cat !== 'nada').map(m => m.f), n = f.findIndex((d, i) => f[i + 3] && entre(d, f[i + 3]) <= 28); return n < 0 ? l[0]?.f : f[n]; };
+  /* La media de siempre, pero con los días más caros recortados al siguiente: uno excepcional no la dispara. */
+  const comun = l => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), k = o.length >= 4 ? Math.max(1, Math.round(o.length * .1)) : 0, tope = o[o.length - 1 - k]; return suma(o.map(x => Math.min(x, tope))) / o.length; };
+
   const preparar = (movs, reglas) => {
     const l = entreCuentas(movs.map((m, n) => ({ ...m, n, k: clave(m), cat: categoria(m, reglas) })), reglas), fs = fijos(l), kf = new Map(fs.map(x => [x.k, x]));
     for (const m of l) m.fijo = m.i < 0 && (m.cat === 'casa' || m.cat === 'subs' || (kf.has(m.k) && m.f >= kf.get(m.k).desde));
-    return { l, fijos: fs, desde: l[0]?.f, hasta: l.at(-1)?.f };
+    return { l, fijos: fs, desde: l[0]?.f, activo: empieza(l), viaje: viajes(l), hasta: l.at(-1)?.f };
   };
   const porCat = l => { const r = {}; for (const m of l) r[m.cat] = (r[m.cat] || 0) - m.i; for (const k in r) r[k] = Math.round(r[k] * 100) / 100; return r; };
 
@@ -179,10 +192,10 @@
     const dom = mas(lun, 6), de = (a, b) => p.l.filter(m => m.f >= a && m.f <= b && m.cat !== 'nada');
     const todo = p.l.filter(m => m.f >= lun && m.f <= dom), cuenta = todo.filter(m => m.cat !== 'nada'), dd = cuenta.filter(m => m.i < 0 && !m.fijo);
     const previas = [];
-    for (let i = 1; i <= 8; i++) { const a = mas(lun, -7 * i); if (!p.desde || a < p.desde) break; previas.push(de(a, mas(a, 6)).filter(m => m.i < 0 && !m.fijo)); }
+    for (let i = 1; i <= 20 && previas.length < 8; i++) { const a = mas(lun, -7 * i); if (!p.desde || mas(a, 3) < p.activo) break; if ([0, 1, 2, 3, 4, 5, 6].some(d => p.viaje.has(mas(a, d)))) continue; previas.push(de(a, mas(a, 6)).filter(m => m.i < 0 && !m.fijo)); }
     const gasto = -suma(dd.map(m => m.i)) || 0, hay = previas.length >= 3, cats = porCat(dd), pc = previas.map(porCat);
-    const normal = hay ? mediana(previas.map(l => -suma(l.map(m => m.i)))) : null, filas = [];
-    for (const c of new Set([...Object.keys(cats), ...pc.flatMap(Object.keys)])) { const n = hay ? mediana(pc.map(x => x[c] || 0)) : null; if (cats[c] || n) filas.push({ c, hoy: cats[c] || 0, normal: n }); }
+    const normal = hay ? comun(previas.map(l => -suma(l.map(m => m.i)))) : null, filas = [];
+    for (const c of new Set([...Object.keys(cats), ...pc.flatMap(Object.keys)])) { const n = hay ? comun(pc.map(x => x[c] || 0)) : null; if (cats[c] || n) filas.push({ c, hoy: cats[c] || 0, normal: n }); }
     return { lun, dom, todo, gasto, normal, semanas: previas.length, cats: filas.sort((a, b) => b.hoy - a.hoy), fijo: -suma(cuenta.filter(m => m.i < 0 && m.fijo).map(m => m.i)) || 0, ingresos: suma(cuenta.filter(m => m.i > 0).map(m => m.i)),
       dias: Array.from({ length: 7 }, (_, i) => { const f = mas(lun, i); return { f, v: -suma(dd.filter(m => m.f === f).map(m => m.i)) || 0 }; }), completa: completa(p, lun, hoy) };
   };
@@ -202,7 +215,7 @@
     for (const l of g.values()) if (l.length > 1) r.push({ peso: 100, t: `${l.length} cargos iguales de ${nombre(l[0].c)}`, s: `${eur(-l[0].i, 2)} cada uno, el mismo día. Mira si te han cobrado de más.` });
     for (const f of p.fijos) if (f.ultimo >= s.lun && f.ultimo <= s.dom && f.importe - f.antes > Math.max(.3, f.antes * .02)) r.push({ peso: 90, t: `${f.nombre} ha subido`, s: `De ${eur(f.antes, 2)} a ${eur(f.importe, 2)}. Son ${eur((f.importe - f.antes) * 12)} más al año.` });
     if (p.desde && entre(p.desde, s.lun) >= 60) for (const m of s.todo) if (m.cat === 'subs' && m.i < 0 && p.l.find(x => x.k === m.k) === m) r.push({ peso: 80, t: `Suscripción nueva: ${nombre(m.c)}`, s: `${eur(-m.i, 2)}. Es la primera vez que aparece.` });
-    if (s.normal !== null) for (const c of s.cats) { const d = c.hoy - c.normal; if (d > 15 && d > c.normal * .3) r.push({ peso: Math.min(79, d), t: `${CATS[c.c]}: ${eur(c.hoy)}`, s: c.normal >= 1 ? `Lo normal son ${eur(c.normal)} a la semana.` : 'La mayoría de las semanas no gastas nada en esto.' }); }
+    if (s.normal !== null) for (const c of s.cats) { const d = c.hoy - c.normal; if (d > 15 && d > c.normal * .3) r.push({ peso: Math.min(79, d), t: `${CATS[c.c]}: ${eur(c.hoy)}`, s: c.normal >= 1 ? `De media son ${eur(c.normal)} a la semana.` : 'No sueles gastar en esto.' }); }
     return r.sort((a, b) => b.peso - a.peso).slice(0, 5);
   };
 
@@ -237,5 +250,5 @@
   };
   const tardeLibre = (evs, f) => !enDia(evs, f).some(e => !e.dia && e.fin > `${f}T19:00` && e.ini < `${f}T23:00`);
 
-  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, bancos, BANCOS, CATS, limpio, nombre, clave, categoria, fijos, preparar, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
+  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, bancos, BANCOS, CATS, limpio, nombre, clave, categoria, fijos, preparar, comun, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
 })(globalThis);

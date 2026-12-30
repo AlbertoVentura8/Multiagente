@@ -157,3 +157,17 @@ test('un aviso pegado en el panel se lee como los que llegan solos', () => {
   const l = t => V.diario(V.pegado(t), Q).apuntes.map(a => [a.i, a.c]); A.deepEqual(l('Paid €12.50 at Mercadona'), [[-12.5, 'Mercadona']]); A.deepEqual(l('Mercadona\nPaid €12.50'), [[-12.5, 'Mercadona']]); A.deepEqual(l('Has pagado 3 € en Bar Sol\nHas pagado 4 € en Bar Luna'), [[-3, 'Bar Sol'], [-4, 'Bar Luna']]);
   A.deepEqual(l('12,40 € | Mercadona'), [[-12.4, 'Mercadona']]); A.deepEqual(l('Your payment of €20.00 at Zara was declined'), []); A.equal(V.pegado('Sueño 7,2'), 'Sueño 7,2'); A.deepEqual(l('Has pagado 3 € en Bar Sol\nTu código es 123456'), [[-3, 'Bar Sol']]); A.deepEqual(l('Tu código es 123456'), []);
 });
+test('lo normal con una cuenta de uso irregular no es cero, y un viaje no lo dispara', () => {
+  const l = [{ f: '2026-01-10', i: -5, c: 'PRUEBA' }]; /* un pago suelto meses antes de empezar a usarla */
+  for (let f = '2026-06-01', n = 0; f <= '2026-12-28'; f = M.mas(f, 7), n++) { l.push({ f: M.mas(f, 3), i: -10, c: 'BAR SOL' }, { f: M.mas(f, 5), i: -30, c: 'MERCADONA' }); if (n % 3 === 0) l.push({ f, i: -21, c: 'CAFE LUNA' }); }
+  for (let d = 5; d <= 16; d++) l.push({ f: `2026-12-${String(d).padStart(2, '0')}`, i: -200, c: `MERPAGO*TIENDA${d}, 300.000,00 ARS, exchange rate: 0,00059` });
+  l.push({ f: '2026-09-02', i: -20, c: 'APP SUELTA, 22,00 $, exchange rate: 0,92' }); l.sort((a, b) => a.f < b.f ? -1 : 1);
+  const P = M.preparar(l, {}); A.equal(P.activo, '2026-06-01'); A.equal(P.viaje.size, 12); A.ok(P.viaje.has('2026-12-14') && !P.viaje.has('2026-09-02'));
+  const t = V.tabla(P, [], [], '2026-12-30'), c = V.costumbre(t, '2026-12-28'); A.deepEqual([c.n, c.con], [23, 7]); A.equal(Math.round(c.media * 100), Math.round(21 * 7 / 23 * 100)); A.equal(V.costumbre(t, '2026-06-20'), null);
+  const S = M.semana(P, '2026-12-14', '2026-12-30'); A.ok(S.normal > 40 && S.normal < 62, S.normal); A.ok(S.cats.find(x => x.c === 'fuera').normal >= 10); const r = V.ritmo(P, '2026-12-30'); A.equal(r.meses, 6); A.ok(r.normal > 150 && r.normal < 230, r.normal);
+  A.ok(V.anuario(P, t, '2026').racha.n < 20); A.equal(M.comun([0, 0, 0, 0, 0, 0, 0, 283]), 0); A.equal(M.comun([]), 0); A.equal(M.comun([10, 20, 30]), 20);
+});
+test('nombres con otra moneda o con la pasarela de pago delante', () => {
+  const n = c => M.nombre(c); A.equal(n('MERPAGO*ELD10SDELSANDWICH, 7.000,00 ARS, exchange rate: 0,000597, ECB rate: 0,00059'), 'Eld10sdelsandwich'); A.equal(n('BACKBLAZE INC, 7,38 $, exchange rate: 0,92'), 'Backblaze Inc'); A.equal(n('PAYPAL *CABIFY'), 'Cabify'); A.equal(n('Revolut**9033*'), 'Revolut'); A.equal(n('PAYPAL'), 'Paypal');
+  A.equal(M.categoria({ c: 'PAYPAL *CABIFY', d: '' }), 'transporte'); A.equal(M.clave({ c: 'MERPAGO*CAFE SOL, 7.000,00 ARS, exchange rate: 0,1' }), M.clave({ c: 'MERPAGO*CAFE SOL, 9.500,00 ARS, exchange rate: 0,2' }));
+});
