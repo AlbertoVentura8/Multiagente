@@ -7,6 +7,7 @@ Hacia fuera solo pide dos cosas, y solo si las activas: tu calendario (a Google 
 ## Qué hace falta
 
 - Una Raspberry Pi con Raspberry Pi OS de 2023 o posterior (Bookworm o Trixie), conectada a internet y siempre encendida. Los modelos Pi 1 y Pi Zero, sin el 2, no están comprobados.
+- Su alimentación. Las Pi 4 y 5 usan USB-C. La 3 y las anteriores, micro USB: Raspberry [recomienda 5 V y 2,5 A](https://www.raspberrypi.com/documentation/computers/getting-started.html). Un puerto USB del ordenador se queda corto.
 - Un iPhone con Apple Pay y la app Atajos.
 - Una cuenta de Tailscale. El [plan personal](https://tailscale.com/pricing) cuesta 0 € y es solo para uso no comercial. Es una red privada entre tus aparatos: evita abrir puertos en el router y da la dirección con candado que pide el iPhone.
 
@@ -40,6 +41,8 @@ La primera vez da un enlace para activar HTTPS en tu cuenta. Al acabar muestra u
 
 En el iPhone, abre esa dirección en Safari, escribe la clave y elige **Compartir**, **Añadir a pantalla de inicio**. En los ajustes de Tailscale del iPhone, activa la conexión automática (VPN On Demand) para que esté siempre conectado.
 
+Usa Tailscale 1.98.9 o posterior: las versiones anteriores tienen un [fallo de seguridad en esta función](https://tailscale.com/security-bulletins).
+
 No uses `tailscale funnel`: eso sí lo abriría a todo internet.
 
 El nombre de la Raspberry queda en un registro público de certificados, como el de cualquier web con candado. No le pongas tu nombre ni tu dirección.
@@ -55,6 +58,23 @@ curl -H "Clave: $(cat ~/panel-de-vida/datos/clave)" --data "0,01 € | Prueba" h
 ```
 
 Eso apunta un céntimo de verdad. Para quitarlo, borra su línea en `~/panel-de-vida/datos/diario.txt` y reinicia con `sudo systemctl restart panel-de-vida`.
+
+## Mientras tanto, en tu ordenador
+
+El mismo programa funciona sin la Raspberry. Solo recibe pagos con el ordenador encendido y sin suspender. Los que ocurran entretanto se quedan en el `diario.txt` del iPhone y entran con el siguiente pago.
+
+1. Instala [Node](https://nodejs.org) (la versión LTS).
+2. Descarga [el código en un zip](https://github.com/AlbertoVentura8/Multiagente/archive/refs/heads/claude/cool-goodall-m54sc9.zip), descomprímelo y abre una terminal en `trabajo/010-panel-de-vida`.
+3. Arráncalo y deja la ventana abierta:
+
+```bash
+node servidor.mjs
+```
+
+4. Abre <http://127.0.0.1:8420> y escribe la clave, que está en el archivo `datos/clave`.
+5. Para el iPhone, sigue el paso 3 de arriba con Tailscale en el ordenador, sin `sudo`. En Windows, desde una terminal de administrador.
+
+Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de tu carpeta `datos` a `~/panel-de-vida/datos` y reinicia con `sudo systemctl restart panel-de-vida`. La clave es la misma. Solo cambia la dirección en el atajo «Apuntar en casa».
 
 ## Qué ve y qué no
 

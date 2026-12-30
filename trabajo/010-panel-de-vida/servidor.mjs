@@ -99,5 +99,5 @@ const atiende = async (q, r) => {
   if (q.headers['if-none-match'] === et) return manda(r, 304, '', undefined, { ETag: et }); manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en la Raspberry.'); }));
-s.listen(PUERTO, DONDE, () => { console.log(`Panel en http://${DONDE}:${s.address().port}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
+s.listen(PUERTO, DONDE, () => { console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });
