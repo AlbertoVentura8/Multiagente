@@ -8,7 +8,7 @@ Hacia fuera solo pide dos cosas, y solo si las activas: tu calendario (a Google 
 
 - Una Raspberry Pi con Raspberry Pi OS de 2023 o posterior (Bookworm o Trixie), conectada a internet y siempre encendida. Los modelos Pi 1 y Pi Zero, sin el 2, no están comprobados.
 - Un iPhone con Apple Pay y la app Atajos.
-- Una cuenta de Tailscale. Es una red privada entre tus aparatos: evita abrir puertos en el router y da la dirección con candado que pide el iPhone.
+- Una cuenta de Tailscale. El [plan personal](https://tailscale.com/pricing) cuesta 0 € y es solo para uso no comercial. Es una red privada entre tus aparatos: evita abrir puertos en el router y da la dirección con candado que pide el iPhone.
 
 ## 1. Copiar el panel a la Raspberry
 
@@ -41,6 +41,8 @@ La primera vez da un enlace para activar HTTPS en tu cuenta. Al acabar muestra u
 En el iPhone, abre esa dirección en Safari, escribe la clave y elige **Compartir**, **Añadir a pantalla de inicio**. En los ajustes de Tailscale del iPhone, activa la conexión automática (VPN On Demand) para que esté siempre conectado.
 
 No uses `tailscale funnel`: eso sí lo abriría a todo internet.
+
+El nombre de la Raspberry queda en un registro público de certificados, como el de cualquier web con candado. No le pongas tu nombre ni tu dirección.
 
 ## 4. Que el iPhone apunte solo
 
