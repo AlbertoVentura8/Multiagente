@@ -71,6 +71,8 @@ Se abre el panel en el navegador y la terminal enseña tu clave. Después te va 
 
 Los datos quedan en la carpeta `panel-de-vida` de tu usuario. Para actualizar el programa, descarga otro zip y repite el paso 3.
 
+El ordenador puede estar apagado al pagar: el iPhone guarda cada pago en `diario.txt`, en tu iCloud, y el panel lo recoge cada minuto con iCloud para Windows. Los pasos están en Conexiones, «Que no se pierda nada con el ordenador apagado».
+
 Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de tu carpeta `panel-de-vida/datos` a `~/panel-de-vida/datos` y reinicia con `sudo systemctl restart panel-de-vida`. La clave es la misma. Solo cambia la dirección en los atajos del iPhone.
 
 ## Qué ve y qué no

@@ -93,3 +93,6 @@ test('una cita rota no tira el calendario, y una página web no pasa por calenda
   for (const x of rotas) { const l = M.eventos(cal(x, buena), ICAL, HOY); A.ok(l.some(e => e.t === 'Buena'), x); A.ok(l.length <= 200); } const l = M.eventos(cal(...rotas, buena), ICAL, HOY); A.ok(l.malas >= 4, 'malas: ' + l.malas); A.equal(M.eventos(cal(), ICAL, HOY).length, 0);
   A.throws(() => M.eventos('<!doctype html><html>Inicia sesión</html>', ICAL, HOY), /no es un calendario/); A.throws(() => M.eventos(cal(rotas[0]), ICAL, HOY), /no entiendo las citas/);
 });
+test('fechas como las escribe el iPhone en inglés y en español', () => {
+  for (const [t, f, h] of [['30 Dec 2026 at 18:31', '2026-12-30', '18:31'], ['30 Dec 2026, 18:31', '2026-12-30', '18:31'], ['Dec 30, 2026 at 6:31\u202fPM', '2026-12-30', '18:31'], ['January 2, 2027 at 12:05 AM', '2027-01-02', '00:05'], ['30 dic 2026, 18:31', '2026-12-30', '18:31'], ['2 de enero de 2027, 8:05', '2027-01-02', '08:05'], ['30/12/2026, 18:31', '2026-12-30', '18:31'], ['1 Aug 2026 at 7:00 p.m.', '2026-08-01', '19:00']]) { const a = V.linea(`${t} | €1.40 | Bar PM`); A.deepEqual([a?.f, a?.h, a?.i, a?.c], [f, h, -1.4, 'Bar PM'], t); }
+});

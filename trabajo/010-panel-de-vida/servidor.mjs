@@ -2,6 +2,7 @@
    Sin dependencias: solo Node 18 o más nuevo. Escucha solo dentro del propio aparato (la Raspberry o un ordenador); Tailscale lo lleva al móvil cifrado. */
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import tls from 'node:tls';
@@ -26,8 +27,13 @@ const cambia = () => { version = Math.max(version + 1, Date.now()); }, guardaPan
 const todo = () => ({ movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiempo });
 
 /* El iPhone manda el diario entero cada vez: si un día no hubo cobertura, el siguiente pago lo recupera. */
-const apunta = texto => {
-  const { apuntes: l, mal } = V.diario(texto, ahora()), antes = new Set(apuntes.map(V.huella)), nuevos = l.filter(a => !antes.has(V.huella(a)) && antes.add(V.huella(a)));
+/* Un pago puede llegar por dos caminos, al momento y por el archivo de iCloud, con un minuto de diferencia o el nombre recortado: cuenta una vez. */
+let delArchivo = new Set(); const minuto = a => Date.parse(`${a.f}T${a.h}Z`) / 6e4, tienda = a => /^(pago|sin nombre)$/i.test(a.c) ? '' : M.plano(a.c);
+const mismo = (a, b) => a.k === 'pago' && b.k === 'pago' && a.h && b.h && a.i === b.i && !a.banco && !b.banco && Math.abs(minuto(a) - minuto(b)) <= 3 && (tienda(a).startsWith(tienda(b)) || tienda(b).startsWith(tienda(a)));
+const apunta = (texto, archivo = false, miradas = 0) => { /* en el archivo cada línea lleva su fecha: sin ella no vale, porque se lee muchas veces */
+  const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(texto.split(/\r?\n/).slice(miradas).join('\n')).mal : m, ya = new Set(apuntes.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
+  const otros = apuntes.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
+  const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
   if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
   const raros = mal.filter(x => !/c[oó]digo|clave|contrase|\bpin\b|token/i.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
   return { nuevos, raros };
@@ -53,6 +59,23 @@ const cielo = async () => {
   const c = V.CIUDADES[panel.ciudad]; if (!c) return;
   const j = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${c[0]}&longitude=${c[1]}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`)), d = j.daily;
   d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; }); escribe('tiempo.json', JSON.stringify(tiempo)); estado.tiempo = new Date().toISOString(); cambia();
+};
+/* ── El archivo del iPhone en iCloud: guarda los pagos aunque este ordenador esté apagado. iCloud lo trae aquí y se mira cada minuto. ── */
+const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? [path.join(os.homedir(), 'iCloudDrive')] : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
+const nube = { hay: false, carpeta: false, mirado: '', error: '' }; let ruta = '', marca = '', mirando = false;
+const busca = async (d, hondo = 3) => { let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return []; } const sale = l.filter(x => x.isFile() && /^diario\.txt$/i.test(x.name)).map(x => path.join(d, x.name)); if (hondo) for (const x of l.slice(0, 500)) if (x.isDirectory()) sale.push(...await busca(path.join(d, x.name), hondo - 1)); return sale; };
+const archivo = async () => {
+  if (mirando || !NUBES.length) return; mirando = true;
+  try {
+    const antes = JSON.stringify([nube.hay, nube.carpeta, nube.error]); nube.carpeta = NUBES.some(d => fs.existsSync(d));
+    if (!ruta || !fs.existsSync(ruta)) { const l = (await Promise.all(NUBES.map(d => busca(d)))).flat(); ruta = l.find(x => /workflow|shortcuts|atajos/i.test(x)) || l[0] || ''; marca = ''; } nube.hay = !!ruta;
+    if (ruta) try {
+      const s = await fs.promises.stat(ruta), m = `${s.size}-${s.mtimeMs}`; if (s.size > 2e7) throw Error('es demasiado grande');
+      if (m !== marca) { const t = (await fs.promises.readFile(ruta, 'utf8')).replace(/^\ufeff/, ''), n = t.split(/\r?\n/).length - 1, { nuevos } = apunta(t, true, estado.miradas > n ? 0 : estado.miradas || 0); marca = m; if (n !== estado.miradas) { estado.miradas = n; escribe('estado.json', JSON.stringify(estado)); } if (nuevos.length) console.log(`iCloud: ${nuevos.length} ${nuevos.length === 1 ? 'pago nuevo' : 'apuntes nuevos'}.`); }
+      nube.error = ''; nube.mirado = new Date().toISOString();
+    } catch (e) { nube.error = `No se ha podido leer (${String(e.code || e.message).slice(0, 60)}). Se vuelve a intentar solo.`; }
+    if (JSON.stringify([nube.hay, nube.carpeta, nube.error]) !== antes) cambia();
+  } finally { mirando = false; }
 };
 const copia = () => { const d = en('copias'), n = `panel-${ahora().f}.json`; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (fs.existsSync(path.join(d, n))) return; fs.writeFileSync(path.join(d, n), JSON.stringify({ ...panel, calendarios: [], diario: apuntes.map(renglon).join('') }), { mode: 0o600 }); fs.readdirSync(d).filter(x => /^panel-.*\.json$/.test(x)).sort().slice(0, -30).forEach(x => fs.rmSync(path.join(d, x))); };
 const ronda = async () => { for (const [n, f] of [['calendario', calendarios], ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
@@ -90,7 +113,7 @@ const cambiaPanel = j => {
   if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
   guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined || j.otraVez) return ronda();
 };
-const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '', citas: c.citas, malas: c.malas || 0 })) });
+const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, nube: NUBES.length ? nube : null, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '', citas: c.citas, malas: c.malas || 0 })) });
 
 const atiende = async (q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, met = q.method;
@@ -116,5 +139,5 @@ const atiende = async (q, r) => {
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));
 s.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado. Puede que el panel ya esté abierto en otra ventana.` : e.message); process.exit(1); });
-s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
+s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } archivo(); setInterval(archivo, +(process.env.PANEL_CADA || 6e4)); });
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

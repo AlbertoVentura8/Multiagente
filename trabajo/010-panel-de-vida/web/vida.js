@@ -7,15 +7,18 @@
 
   /* ── El diario: una línea por cosa que pasa, escrita por el iPhone ── */
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const HORA = String.raw`(?:[,T\s]*(?:a las|a la|,)?\s*(\d{1,2})[:.](\d{2})(?::\d{2})?)?`;
+  const INGLES = { jan: 1, apr: 4, aug: 8, dec: 12 }, mesDe = t => { const k = plano(t).slice(0, 3); return MESES.indexOf(k) + 1 || INGLES[k] || 0; };
+  const HORA = String.raw`(?:[,T\s]*(?:a las|a la|at|,)?\s*(\d{1,2})[:.](\d{2})(?::\d{2})?(?:\s?([ap])\.?\s?m\b\.?)?)?`;
   const sello = t => {
     let r, f, h;
     if ((r = t.match(new RegExp(`^\\s*(\\d{4})-(\\d{1,2})-(\\d{1,2})${HORA}(?:[+-]\\d\\d:?\\d\\d|Z)?`)))) [f, h] = [[r[1], r[2], r[3]], r];
     else if ((r = t.match(new RegExp(`^\\s*(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4}|\\d{2})${HORA}`)))) [f, h] = [[r[3], r[2], r[1]], r];
-    else if ((r = t.match(new RegExp(`^\\s*(\\d{1,2})(?: de)? ([a-zñ]{3,10})\\.?(?: de)? (\\d{4})${HORA}`, 'i')))) { const m = MESES.indexOf(plano(r[2]).slice(0, 3)) + 1; if (!m) return null; [f, h] = [[r[3], m, r[1]], r]; }
+    else if ((r = t.match(new RegExp(`^\\s*(\\d{1,2})(?: de)? ([a-zñ]{3,10})\\.?(?: de)? (\\d{4})${HORA}`, 'i')))) { const m = mesDe(r[2]); if (!m) return null; [f, h] = [[r[3], m, r[1]], r]; }
+    else if ((r = t.match(new RegExp(`^\\s*([a-z]{3,9})\\.? (\\d{1,2}),? (\\d{4})${HORA}`, 'i')))) { const m = mesDe(r[1]); if (!m) return null; [f, h] = [[r[3], m, r[2]], r]; }
     else return null;
     const ff = M.fecha(`${+f[0] < 100 ? 2000 + +f[0] : f[0]}-${f[1]}-${f[2]}`); if (!ff) return null;
-    return { f: ff, h: h[4] && +h[4] < 24 && +h[5] < 60 ? `${p2(+h[4])}:${h[5]}` : '', resto: t.slice(r[0].length).replace(/^\s*[|·;,–-]\s*/, '') };
+    const hh = h[6] ? +h[4] % 12 + (/p/i.test(h[6]) ? 12 : 0) : +h[4];
+    return { f: ff, h: h[4] && hh < 24 && +h[5] < 60 ? `${p2(hh)}:${h[5]}` : '', resto: t.slice(r[0].length).replace(/^\s*[|·;,–-]\s*/, '') };
   };
   const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`, DIN = new RegExp(String.raw`([-−]\s?)?(?:€\s?(${NUM})|(${NUM})\s?(?:€|euros?\b|eur\b))`, 'gi');
   const MILES = /€\s?([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?(?![\d.,]*\d)|(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?\s?€/g; /* miles escritos a la inglesa */
