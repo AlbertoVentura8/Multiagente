@@ -60,7 +60,7 @@ test('entrar desde el móvil deja una galleta que no se puede leer ni usar desde
   const c = g.split(';')[0]; A.equal((await pide('/api/datos', { sin: true, headers: { Cookie: c } })).status, 200); A.equal((await pide('/api/datos', { sin: true, method: 'PUT', body: '{}', headers: { Cookie: c, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
 });
 test('sirve la página y nada más', async () => {
-  const r = await pide('/', { sin: true }), t = await r.text(); A.equal(r.status, 200); A.match(t, /data-casa="(ordenador|raspberry)"/); A.match(t, /rel="manifest"/); A.match(r.headers.get('content-security-policy'), /script-src 'self'/); A.equal((await pide('/', { sin: true, headers: { 'If-None-Match': r.headers.get('etag') } })).status, 304);
+  const r = await pide('/', { sin: true }), t = await r.text(); A.equal(r.status, 200); A.match(t, /data-casa="(ordenador|raspberry)"/); A.match(t, /rel="manifest"/); A.match(r.headers.get('content-security-policy'), /script-src 'self'/); const v = await pide('/', { sin: true, headers: { 'If-None-Match': r.headers.get('etag') } }); A.equal(v.status, 304); A.equal(v.headers.get('content-type'), null);
   for (const x of ['/../servidor.mjs', '/%2e%2e/datos/clave', '/..%2fdatos%2fclave', '/%2e%2e%2fservidor.mjs', '/datos/clave', '/clave', '/motor', '/%00.js', '/%E0%A4%A']) { const q = await new Promise(ok => { const u = new URL(base); http.get({ host: u.hostname, port: u.port, path: x }, y => { let b = ''; y.on('data', d => b += d); y.on('end', () => ok([y.statusCode, b])); }); }); A.ok(q[0] >= 400 && !q[1].includes(CLAVE), `${x} ${q[0]}`); }
   A.equal((await pide('/motor.js', { sin: true })).status, 200); A.equal((await pide('/', { sin: true, method: 'DELETE' })).status, 405);
 });

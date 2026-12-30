@@ -110,7 +110,7 @@ const atiende = async (q, r) => {
   if (!f.startsWith(WEB + path.sep) || !TIPOS[path.extname(f)]) return manda(r, 404, 'No existe.');
   let b; try { b = fs.readFileSync(f); } catch { return manda(r, 404, 'No existe.'); }
   if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', `<html lang="es" data-casa="${APARATO}"`).replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
-  if (q.headers['if-none-match'] === et) return manda(r, 304, '', undefined, { ETag: et }); manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
+  if (q.headers['if-none-match'] === et) { r.writeHead(304, { ETag: et, 'Cache-Control': 'no-cache' }); return r.end(); } manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));
 s.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado. Puede que el panel ya esté abierto en otra ventana.` : e.message); process.exit(1); });
