@@ -61,12 +61,13 @@
     if (!d) {
       const v = {}; let x;
       if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
+      else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)(?::\d\d)?/))) v.sue = red(+x[1] + x[2] / 60);
       else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d+(?:[.,]\d+)?)\s*(?:h(?:oras?)?\s*(?:y\s*)?(\d{1,2})?)?/))) { const n = numero(x[1]) + (x[2] ? +x[2] / 60 : 0); v.sue = red(n > 24 ? n / 60 : n); }
-      if ((x = p.match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
+      const ayer = /pasos (de )?ayer/.test(p); if ((x = p.replace(/pasos (de )?ayer/, 'pasos').match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
       if ((x = p.match(/(?:pulso|latidos)[^\d]{0,4}(\d{2,3})/))) v.pul = +x[1];
       if ((x = p.match(/(?:entreno|ejercicio)[^\d]{0,4}(\d{1,3})/))) v.ent = +x[1];
       if (v.sue > 16 || v.sue <= 0) delete v.sue; if (!(v.pas >= 0 && v.pas < 120000)) delete v.pas;
-      if (Object.keys(v).length) return { k: 'salud', f, h, ...v };
+      if (Object.keys(v).length) return { k: 'salud', f: ayer ? mas(f, -1) : f, h, ...v };
       if ((d = t.match(new RegExp(`^([-−]\\s?)?(${NUM})[\\s·|:,;-]+(?=\\D)(.+)`))) && !/^\s*(h|min|km|kg|%|º)/i.test(d[3])) { const n = numero(d[2]); return n > 0 && n < 100000 ? { k: 'pago', f, h, i: -n, c: titulo(d[3]) || 'Pago', ...(banco && { banco }) } : null; }
       return null;
     }
@@ -105,6 +106,39 @@
     const d = P.l.filter(m => m.f >= v[0].f && m.f <= mas(hastaBanco, -3) && m.i < 0 && !m.fijo && m.cat !== 'nada'), t = d.reduce((a, m) => a - m.i, 0);
     return d.length >= 15 && t ? Math.round(d.filter(m => m.vivo).reduce((a, m) => a - m.i, 0) / t * 100) : null;
   };
+
+  /* ── Saldo en teoría ──
+     El último saldo que dijo cada banco, más lo que ha pasado después. Lo que nadie ha visto, como una nómina posterior al extracto, no está. */
+  const saldo = (e, P, hoy) => {
+    const a = Object.entries(e.saldos || {}).filter(([, x]) => x && x.f <= hoy && Number.isFinite(x.s)); if (!a.length) return null;
+    const con = Object.fromEntries(a), antes = a.map(([, x]) => x.f).sort()[0], tras = (m, x) => m.f > x.f || (m.f === x.f && (!x.h || (m.h || '') > x.h)), solos = P.l.filter(m => m.solo && m.f <= hoy);
+    const suyos = b => [...(e.movs || []).filter(m => m.b === b && !M.hucha(m) && m.f > con[b].f && m.f <= hoy), ...solos.filter(m => m.b === b && tras(m, con[b]))], sueltos = solos.filter(m => !m.b && a.some(([, x]) => tras(m, x))), suma = l => red(l.reduce((t, m) => t + m.i, 0));
+    const bancos = a.map(([b, x]) => { const d = suma(suyos(b)); return { b, f: x.f, base: x.s, mano: !!x.m, despues: d, s: red(x.s + d) }; }).sort((x, y) => y.s - x.s), aparte = suma(sueltos), total = red(bancos.reduce((t, x) => t + x.s, 0) + aparte);
+    const fin = `${hoy.slice(0, 7)}-${p2(finMes(hoy))}`, quedan = P.fijos.filter(x => x.proximo > antes && x.proximo <= fin), pend = red(quedan.reduce((t, x) => t + x.importe, 0));
+    /* Hacia atrás: se le quita a hoy lo que pasó después de cada día. Solo hasta donde hay movimientos de todos los bancos. */
+    const conM = bancos.filter(x => (e.movs || []).some(m => m.b === x.b)), serie = []; if (conM.length) {
+      const desde = [mas(hoy, -179), ...conM.map(x => e.movs.filter(m => m.b === x.b).map(m => m.f).sort()[0])].sort().at(-1), dia1 = new Map(), anota = (f, i) => dia1.set(f, (dia1.get(f) || 0) + i);
+      for (const m of e.movs) if (con[m.b] && !M.hucha(m) && m.f <= hoy && m.f > desde) anota(m.f, m.i); for (const m of solos) if ((con[m.b] && tras(m, con[m.b])) || sueltos.includes(m)) anota(m.f, m.i);
+      let v = total; for (let f = hoy; f >= desde; f = mas(f, -1)) { serie.push({ f, s: red(v) }); v -= dia1.get(f) || 0; } serie.reverse();
+    }
+    return { total, bancos, aparte, sueltos: sueltos.length, antes, pend, quedan, libre: red(total - pend), serie, falta: M.bancos(e.movs || []).filter(x => x.b && !con[x.b]).map(x => x.b) };
+  };
+
+  /* ── El tiempo, hora a hora ── */
+  const NUBE = { 0: ['despejado', 0], 1: ['casi despejado', 1], 2: ['con nubes y claros', 2], 3: ['nublado', 3], 45: ['con niebla', 'n'], 48: ['con niebla', 'n'], 51: ['con llovizna', 'l'], 53: ['con llovizna', 'l'], 55: ['con llovizna', 'l'], 56: ['con llovizna helada', 'l'], 57: ['con llovizna helada', 'l'], 61: ['con lluvia débil', 'l'], 63: ['con lluvia', 'l'], 65: ['con lluvia fuerte', 'l'], 66: ['con lluvia helada', 'l'], 67: ['con lluvia helada', 'l'], 71: ['con nieve débil', 's'], 73: ['con nieve', 's'], 75: ['con mucha nieve', 's'], 77: ['con nieve', 's'], 80: ['con chubascos', 'l'], 81: ['con chubascos', 'l'], 82: ['con chubascos fuertes', 'l'], 85: ['con nieve', 's'], 86: ['con nieve', 's'], 95: ['con tormenta', 't'], 96: ['con tormenta y granizo', 't'], 99: ['con tormenta y granizo', 't'] };
+  const nube = k => NUBE[k] || null;
+  /* A qué hora empieza a llover, a partir de una. Hace falta una probabilidad de más de la mitad y que el parte diga lluvia. */
+  const lluvia = (t, desde = 0) => { if (!t?.p) return null; const moja = h => t.p[h] >= 50 && ['l', 's', 't'].includes(nube(t.k?.[h])?.[1] ?? 'l'); let a = desde; while (a < 24 && !moja(a)) a++; if (a > 23) return null; let b = a; while (b < 24 && moja(b)) b++; return { a, b, p: Math.max(...t.p.slice(a, b)), que: nube(t.k?.[a])?.[1] === 's' ? 'nieve' : 'lluvia' }; };
+
+  /* ── El cuerpo: anoche, la semana y si se nota ── */
+  const cuerpo = (apuntes, hoy) => {
+    const l = Array.from({ length: 28 }, (_, i) => { const f = mas(hoy, i - 27); return { f, ...salud(apuntes, f) }; }), con = k => l.filter(x => x[k] !== undefined && x.f < hoy); if (!l.some(x => x.sue !== undefined || x.pas !== undefined)) return null;
+    const m7 = k => { const d = l.slice(-8, -1).filter(x => x[k] !== undefined).map(x => x[k]); return d.length ? media(d) : null; }, m28 = k => con(k).length >= 7 ? media(con(k).map(x => x[k])) : null;
+    return { dias: l.slice(-7), hoy: l.at(-1), ayer: l.at(-2), sue7: m7('sue'), pas7: m7('pas'), sue28: m28('sue'), pas28: m28('pas'), sue: l.some(x => x.sue !== undefined), pas: l.some(x => x.pas !== undefined) };
+  };
+
+  /* ── Lo que falta para lo que importa: cumpleaños, viajes, médicos y días enteros de la agenda ── */
+  const cuentas = (evs, hoy, n = 45) => { const vistos = new Set(), sale = []; for (const x of evs) { const f = x.ini.slice(0, 10), k = plano(x.t); if (f <= mas(hoy, 1) || f > mas(hoy, n) || vistos.has(k)) continue; const repe = evs.filter(y => plano(y.t) === k && y.ini.slice(0, 10) > mas(hoy, -60) && y.ini.slice(0, 10) < mas(hoy, 60)).length > 2; if (repe || !(x.dia || /cumple|boda|viaje|vuelo|tren|hotel|dentista|medic|examen|entrevista|concierto|itv|vacacion|revision/.test(k))) continue; vistos.add(k); sale.push({ t: x.t, f, n: entre(hoy, f) }); } return sale.slice(0, 4); };
 
   /* ── Un día ── */
   const salud = (apuntes, f) => { const r = {}; for (const a of apuntes) if (a.k === 'salud' && a.f === f) for (const k of ['sue', 'pas', 'pul', 'ent', 'de', 'a']) if (a[k] !== undefined) { r[k] = a[k]; if (k === 'sue') r.visto = a.h; } return r; };
@@ -248,15 +282,15 @@
     const { P } = reune(e, hoy), g = -P.l.filter(m => m.f === hoy && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.q, 0), u = pagos.at(-1);
     return [`${pagos.length > 1 ? `${pagos.length} apuntes. El último, ` : ''}${u.i > 0 ? 'Entran ' : ''}${eurC(Math.abs(u.i))}, ${u.c}.`, g ? `Hoy llevas ${eurC(red(g))}.` : '', frase(ritmo(P, hoy))].filter(Boolean).join(' ');
   };
-  const cielo = t => !t ? '' : `${t.llu >= 1 ? 'Lluvia' : 'Sin lluvia'}, entre ${Math.round(t.min)} y ${Math.round(t.max)} grados.`;
+  const cielo = t => { const l = lluvia(t); return !t ? '' : `${l ? `${l.que === 'nieve' ? 'Nieve' : 'Lluvia'} de ${l.a} a ${l.b}` : t.llu >= 1 ? 'Lluvia' : 'Sin lluvia'}, entre ${Math.round(t.min)} y ${Math.round(t.max)} grados.`; };
   const parte = (e, hoy) => {
-    const { P } = reune(e, hoy), d = dia(hoy), ay = mas(hoy, -1), evs = e.evs || [], l = M.enDia(evs, hoy), r = ritmo(P, hoy), g = -P.l.filter(m => m.f === ay && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.q, 0);
+    const { P } = reune(e, hoy), sal = saldo(e, P, hoy), s = salud(e.apuntes || [], hoy).sue, d = dia(hoy), ay = mas(hoy, -1), evs = e.evs || [], l = M.enDia(evs, hoy), r = ritmo(P, hoy), g = -P.l.filter(m => m.f === ay && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.q, 0);
     const c = P.fijos.filter(x => x.proximo === hoy || x.proximo === mas(hoy, 1)), y = ciclos(P, evs, hoy)[0];
     return [`${DIAS[d.getDay()][0].toUpperCase()}${DIAS[d.getDay()].slice(1)}, ${d.getDate()} de ${MES[d.getMonth()]}.`, cielo(e.tiempo?.[hoy]),
       l.length ? `Hoy tienes ${l.map(x => x.dia ? x.t : `${x.t} a las ${x.ini.slice(0, 10) < hoy ? '00:00' : x.ini.slice(11)}`).join('; ')}.` : evs.length ? 'Hoy no tienes nada en la agenda.' : '',
-      P.hasta >= ay ? g > 0 ? `Ayer gastaste ${M.eur(g)}.` : 'Ayer no gastaste nada.' : '', frase(r), ...c.map(x => `${x.proximo === hoy ? 'Hoy' : 'Mañana'} te cobran ${x.nombre}, ${eurC(x.importe)}.`),
+      s ? `Has dormido ${horas(s).replace(' h', ' horas')}.` : '', P.hasta >= ay ? g > 0 ? `Ayer gastaste ${M.eur(g)}.` : 'Ayer no gastaste nada.' : '', sal ? `En el banco tienes, en teoría, ${M.eur(sal.total)}.` : '', frase(r), ...c.map(x => `${x.proximo === hoy ? 'Hoy' : 'Mañana'} te cobran ${x.nombre}, ${eurC(x.importe)}.`),
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, saldo, nube, lluvia, cuerpo, cuentas, salud, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);

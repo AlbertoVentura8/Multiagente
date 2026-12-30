@@ -20,11 +20,11 @@ const CLAVE = fs.readFileSync(en('clave'), 'utf8').trim(), firma = crypto.create
 
 const APARATO = (() => { try { return /raspberry/i.test(fs.readFileSync('/proc/device-tree/model', 'utf8')) ? 'raspberry' : 'ordenador'; } catch { return 'ordenador'; } })();
 const ahora = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return { f: M.iso(d), h: `${p(d.getHours())}:${p(d.getMinutes())}` }; };
-const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', quitados: [], ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
+const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', quitados: [], saldos: {}, ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
 let apuntes = fs.existsSync(en('diario.txt')) ? V.juntar([], V.diario(fs.readFileSync(en('diario.txt'), 'utf8')).apuntes) : []; const sinQuitados = () => { const q = new Set(panel.quitados.map(V.huella)); if (q.size) apuntes = apuntes.filter(a => !q.has(V.huella(a))); }; sinQuitados();
 let evs = lee('calendario.json', []), tiempo = lee('tiempo.json', {}), estado = lee('estado.json', {}), version = Date.now();
 const cambia = () => { version = Math.max(version + 1, Date.now()); }, guardaPanel = () => { escribe('panel.json', JSON.stringify(panel)); cambia(); };
-const todo = () => ({ movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiempo });
+const todo = () => ({ saldos: panel.saldos, movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiempo });
 
 /* El iPhone manda el diario entero cada vez: si un día no hubo cobertura, el siguiente pago lo recupera. */
 /* Un pago puede llegar por dos caminos, al momento y por el archivo de iCloud, con un minuto de diferencia o el nombre recortado: cuenta una vez. */
@@ -55,10 +55,21 @@ const calendarios = async () => {
   if (bien < panel.calendarios.length && evs.length) return cambia(); /* si falla uno, se queda lo último bueno */
   const n = JSON.stringify(sale.sort((a, b) => a.ini < b.ini ? -1 : 1)); if (n !== JSON.stringify(evs)) { evs = JSON.parse(n); escribe('calendario.json', n); } estado.calendario = new Date().toISOString(); cambia();
 };
+/* Lo diario se guarda un año; lo de cada hora, solo de hoy en adelante, que es cuando sirve. Si falta algún dato, se pinta lo que haya. */
 const cielo = async () => {
-  const c = V.CIUDADES[panel.ciudad]; if (!c) return;
-  const j = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${c[0]}&longitude=${c[1]}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`)), d = j.daily;
-  d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; }); escribe('tiempo.json', JSON.stringify(tiempo)); estado.tiempo = new Date().toISOString(); cambia();
+  const c = V.CIUDADES[panel.ciudad]; if (!c) return; const sitio = `latitude=${c[0]}&longitude=${c[1]}&timezone=auto`, H = ahora().f, red = (n, d = 0) => n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d;
+  const pide = async mas => JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?${sitio}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum${mas}&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`));
+  const j = await pide(',weather_code,uv_index_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code').catch(e => { console.error(`Tiempo sin horas: ${e.message}`); return pide(''); }), d = j.daily, h = j.hourly || {}; /* si no quiere darlo todo, al menos lo del día */
+  const mas = (k, o) => { const x = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)); if (tiempo[k]) Object.assign(tiempo[k], x); };
+  d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) { tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; mas(f, { cod: d.weather_code?.[i], uv: red(d.uv_index_max?.[i]), vie: red(d.wind_speed_10m_max?.[i]) }); } });
+  const horas = (t, l, n) => { const r = {}; (t || []).forEach((x, i) => { const f = x.slice(0, 10); if (f >= H && l?.[i] !== null && l?.[i] !== undefined) (r[f] ||= Array(24).fill(null))[+x.slice(11, 13)] = red(l[i], n); }); return r; };
+  for (const [k, l, n] of [['t', h.temperature_2m, 1], ['p', h.precipitation_probability, 0], ['k', h.weather_code, 0]]) for (const [f, v] of Object.entries(horas(h.time, l, n))) if (v.filter(x => x !== null).length > 21) mas(f, { [k]: v.map((x, i) => x ?? v[i - 1] ?? v[i + 1]) }); /* el día del cambio de hora falta una */
+  try { /* El aire y el polen vienen de otro servicio de los mismos: si falla, el resto sigue. */
+    const a = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://air-quality-api.open-meteo.com'}/v1/air-quality?${sitio}&hourly=european_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,ragweed_pollen&forecast_days=3`)).hourly; if (!a?.time) throw Error('respuesta sin horas'); const tope = l => { const r = {}; for (const [f, v] of Object.entries(horas(a.time, l, 0))) r[f] = Math.max(...v.map(x => x ?? 0)); return r; };
+    for (const [f, v] of Object.entries(tope(a.european_aqi))) mas(f, { aire: v });
+    for (const [k, n] of [['olive', 'olivo'], ['grass', 'gramíneas'], ['birch', 'abedul'], ['alder', 'aliso'], ['mugwort', 'artemisa'], ['ragweed', 'ambrosía']]) for (const [f, v] of Object.entries(tope(a[`${k}_pollen`]))) if (v > 0 && tiempo[f]) (tiempo[f].pol ||= {})[n] = v;
+  } catch (e) { console.error(`Sin datos del aire: ${e.message}`); }
+  escribe('tiempo.json', JSON.stringify(tiempo)); estado.tiempo = new Date().toISOString(); cambia();
 };
 /* Una copia limpia en gastos.csv, para abrirla con Excel o Power BI. Si está abierta en otro programa, Windows no deja cambiarla: se intenta al minuto siguiente. */
 let escrita = 0; const limpio = () => { if (escrita === version) return; const v = version; try { escribe('gastos.csv', V.hojaCsv(todo(), ahora().f)); escrita = v; } catch { fs.rmSync(en(`gastos.csv.${process.pid}.tmp`), { force: true }); } };
@@ -80,7 +91,8 @@ const archivo = async () => {
   } finally { mirando = false; }
 };
 const copia = () => { const d = en('copias'), n = `panel-${ahora().f}.json`; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (fs.existsSync(path.join(d, n))) return; fs.writeFileSync(path.join(d, n), JSON.stringify({ ...panel, calendarios: [], diario: apuntes.map(renglon).join('') }), { mode: 0o600 }); fs.readdirSync(d).filter(x => /^panel-.*\.json$/.test(x)).sort().slice(0, -30).forEach(x => fs.rmSync(path.join(d, x))); };
-const ronda = async () => { for (const [n, f] of [['calendario', calendarios], ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
+let alDia = false; /* un panel recién actualizado puede tener guardado un tiempo sin horas */
+const ronda = async () => { for (const [n, f] of [['calendario', calendarios], ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || (!alDia && !tiempo[ahora().f]?.t && (alDia = true)) || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
 
 /* ── La puerta ── */
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -107,6 +119,7 @@ const texto = (q, t) => { /* Atajos puede mandar el texto tal cual, un JSON o un
 const FECHA = /^\d{4}-\d\d-\d\d$/, malo = t => Object.assign(Error(t), { cod: 400 });
 const cambiaPanel = j => {
   if (j.movs !== undefined) { if (!Array.isArray(j.movs) || j.movs.length > 60000 || !j.movs.every(m => m && FECHA.test(m.f) && Number.isFinite(m.i) && typeof m.c === 'string')) throw malo('Movimientos mal escritos.'); panel.movs = j.movs.map(({ f, i, c, d, b, x }) => ({ f, i, c: c.slice(0, 200), d: String(d || '').slice(0, 200), ...(b && { b: String(b).slice(0, 30) }), ...(x === true && { x }) })); panel.traido = ahora().f; }
+  if (j.saldos !== undefined) { const l = Object.entries(j.saldos || {}); if (l.length > 30 || !l.every(([b, x]) => b && b.length <= 30 && b !== '__proto__' && x && FECHA.test(x.f) && Number.isFinite(x.s) && Math.abs(x.s) < 1e9)) throw malo('Saldos mal escritos.'); panel.saldos = Object.fromEntries(l.map(([b, { f, s, m, h }]) => [b, { f, s, ...(m === true && { m }), ...(/^\d\d:\d\d$/.test(h) && { h }) }])); }
   if (j.reglas !== undefined) { if (!j.reglas || typeof j.reglas !== 'object') throw malo('Reglas mal escritas.'); panel.reglas = Object.fromEntries(Object.entries(j.reglas).filter(([k, c]) => k.length < 200 && Object.hasOwn(M.CATS, c))); }
   if (j.ciudad !== undefined) { if (j.ciudad && !Object.hasOwn(V.CIUDADES, j.ciudad)) throw malo('No conozco esa ciudad.'); if (panel.ciudad !== j.ciudad) { panel.ciudad = j.ciudad; tiempo = {}; estado.tiempo = ''; escribe('tiempo.json', '{}'); } }
   if (j.masCalendario !== undefined) { let u; try { u = new URL(String(j.masCalendario).trim().replace(/^webcal:/i, 'https:')); } catch { throw malo('Eso no es una dirección.'); } if (u.protocol !== 'https:' && !process.env.PANEL_PRUEBA) throw malo('La dirección tiene que empezar por https.'); if (u.hostname === 'calendar.google.com' && !/\.ics$/.test(u.pathname)) throw malo('Esa es la página del calendario, no su dirección secreta. La buena termina en basic.ics.'); if (!panel.calendarios.some(c => c.url === u.href)) panel.calendarios.push({ url: u.href }); }

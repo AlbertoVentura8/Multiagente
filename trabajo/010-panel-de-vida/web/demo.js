@@ -35,7 +35,13 @@
     for (const [n, h, c, i, solo] of [[1, '09:12', 'Cafetería Alba', -2.6], [1, '14:20', 'Bar Casa Lola', -13.5], [0, '08:24', 'Metro', -1.5], [0, '09:31', 'Cafetería Alba', -2.9], [0, '14:12', 'Bar Casa Lola', -12.8], [0, '18:52', 'Mercadona', -31.45], [3, '18:15', 'Librería Prólogo', -42.9], [4, '12:40', 'Zapatería Rus', -79.95], [8, '19:05', 'El Corte Inglés', -64.5]]) pon(mas(hoy, -n), h, c, i, solo);
     const mes = (c, i, d, sube = 0, varia = 0) => { const x = dia(hoy); for (let n = 0; n < 15; n++) { const y = new Date(x.getFullYear(), x.getMonth() - n, d, 12), f = iso(y); if (f >= ini && f <= banco) movs.push({ f, i: red(i < 0 ? i - (n < 2 ? sube : 0) - az() * varia : i), c, d: '' }); } };
     mes('NOMINA EMPRESA', 1840, 27); mes('ALQUILER PISO', -640, 2); mes('IBERDROLA', -38, 12, 0, 22); mes('DIGI', -20, 5); mes('GIMNASIO CENTRO', -29.9, 3); mes('NETFLIX', -12.99, 18, 2); mes('SPOTIFY', -11.99, 21);
-    movs.sort((a, b) => a.f < b.f ? -1 : 1); apuntes.sort((a, b) => a.f + a.h < b.f + b.h ? -1 : 1); evs.sort((a, b) => a.ini < b.ini ? -1 : 1);
-    return { movs, apuntes, evs, tiempo, reglas: {}, ciudad: 'Madrid' };
+    for (const m of movs) m.b = 'Banco de ejemplo'; movs.sort((a, b) => a.f < b.f ? -1 : 1); apuntes.sort((a, b) => a.f + a.h < b.f + b.h ? -1 : 1); evs.sort((a, b) => a.ini < b.ini ? -1 : 1);
+    /* El tiempo de los próximos días, por horas: hoy cae algo por la tarde, para que se vea cómo avisa. */
+    for (let n = 0; n < 8; n++) {
+      const t = tiempo[mas(hoy, n)]; if (!t) continue; const frio = t.max <= 3, moja = n === 0 || t.llu >= 1; if (n === 0) t.llu = 4.2; const a = n === 0 ? 17 : 9, b = a + 5;
+      t.t = Array.from({ length: 24 }, (_, h) => Math.round((t.min + (t.max - t.min) * Math.max(0, Math.sin((h - 7) / 16 * Math.PI)) ** 1.2) * 10) / 10); t.p = t.t.map((_, h) => !moja ? Math.round(entre(0, 12)) : h >= a && h < b ? Math.round(entre(58, 86)) : Math.abs(h - a) < 3 || Math.abs(h - b) < 3 ? Math.round(entre(20, 42)) : Math.round(entre(2, 14)));
+      t.k = t.p.map((p, h) => p >= 50 ? frio ? 73 : 61 : moja ? h > a - 4 && h < b + 3 ? 3 : 2 : h < 10 ? 1 : 0); t.cod = moja ? 61 : 1; t.uv = Math.round([2, 3, 4, 6, 8, 9, 10, 9, 7, 4, 2, 1][dia(mas(hoy, n)).getMonth()] * (moja ? .6 : 1)); t.vie = Math.round(entre(9, 24)); t.aire = Math.round(entre(18, 38));
+    }
+    return { movs, apuntes, evs, tiempo, reglas: {}, ciudad: 'Madrid', saldos: { 'Banco de ejemplo': { f: banco, s: 2310.45 } } };
   };
 })(globalThis);

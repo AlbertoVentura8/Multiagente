@@ -63,7 +63,7 @@
     let f = uno(/^(f\.?|fecha).*oper/); if (f < 0) f = uno(/^(f\.|fecha)|\bdate\b/);
     const importe = uno(/importe|cantidad|\bamount\b/), cargo = uno(/^(cargos?|debe|gastos?|adeudos?)\b/), abono = uno(/^(abonos?|haber|ingresos?)\b/);
     const texto = todas(/concepto|descripcion|description|comercio|beneficiario|movimiento|detalle|observaciones|mas datos|comentario/).filter(i => i !== f && i !== importe).slice(0, 4);
-    return f >= 0 && texto.length && (importe >= 0 || cargo >= 0) ? { f, texto, importe, cargo, abono } : null;
+    return f >= 0 && texto.length && (importe >= 0 || cargo >= 0) ? { f, texto, importe, cargo, abono, saldo: uno(/^(saldo|balance)\b/) } : null;
   };
   /* De qué banco es: por las columnas, por el nombre del archivo o por lo que pone encima de la tabla. */
   const BANCOS = { 'Trade Republic': /trade ?republic/, Revolut: /revolut/, Sabadell: /sabadell/, imagin: /imagin/, CaixaBank: /caixa ?bank|la ?caixa/, BBVA: /bbva/, Santander: /santander/, Openbank: /openbank/, ING: /\bing\b/, Bankinter: /bankinter/, Unicaja: /unicaja/, Kutxabank: /kutxabank/, Abanca: /abanca/, Ibercaja: /ibercaja/, MyInvestor: /myinvestor/, N26: /\bn26\b/, Wise: /\bwise\b/ };
@@ -73,12 +73,14 @@
     const h = Array.from(fila, plano), en = r => h.findIndex(x => r.test(x)), importe = en(/^(amount|importe|cantidad)$/); if (importe < 0) return null;
     if (h.includes('account_type') && h.includes('transaction_id')) return { b: 'Trade Republic', f: en(/^date$/), importe, divisa: en(/^currency$/), texto: [/counterparty.*name|merchant/, /^name$/, /^description$/, /^type$/].map(en).filter(k => k >= 0), aparte: r => ['symbol', 'shares'].some(k => String(r[h.indexOf(k)] ?? '').trim()) || /trad|securit|corporate/.test(plano(r[h.indexOf('category')])) };
     const estado = en(/^(state|estado)$/), prod = en(/^(product|producto)$/), tipo = en(/^(type|tipo)$/), texto = en(/^(description|descripcion)$/); if (estado < 0 || prod < 0 || texto < 0) return null;
-    return { b: 'Revolut', f: en(/started|inicio/) >= 0 ? en(/started|inicio/) : en(/date|fecha/), importe, comision: en(/^(fee|comision|tarifa)$/), divisa: en(/^(currency|divisa|moneda)$/), texto: [texto], mal: r => /revert|declin|fail|pend|cancel|rechaz|fallid|devuelt/.test(plano(r[estado])),
+    return { b: 'Revolut', prod, saldo: en(/^(balance|saldo)$/), f: en(/started|inicio/) >= 0 ? en(/started|inicio/) : en(/date|fecha/), importe, comision: en(/^(fee|comision|tarifa)$/), divisa: en(/^(currency|divisa|moneda)$/), texto: [texto], mal: r => /revert|declin|fail|pend|cancel|rechaz|fallid|devuelt/.test(plano(r[estado])),
       aparte: r => /exchange|cambio/.test(plano(r[tipo])) || /saving|ahorro|deposit|invest|inversion|pocket|hucha/.test(plano(r[prod])) || APARTE.test(plano(deRevolut(String(r[texto] ?? '')))) };
   };
   /* Revolut escribe lo mismo de varias formas; aquí queda el comercio o la persona. */
   const deRevolut = t => t.replace(/^bizum purchase at:?\s+|^(return|refund|devoluci[oó]n):\s*/i, '').replace(/^bizum payment to:?\s+/i, 'Bizum a ').replace(/^bizum payment from:?\s+/i, 'Bizum de ').replace(/^(dinero añadido|money added) .*\bbizum\b.*/i, 'Bizum recibido').replace(/^una recarga de (apple|google) pay\b.*/i, (_, q) => `Recarga con ${q} Pay`);
   const APARTE = /top-?up by|recarga (de|con|mediante)|^(dinero añadido|money added) |^(to|from|a|de) (pocket|hucha|ahorros|savings)|^pocket|cuenta remunerada|(exchanged|conversion) (to|a)\b|cambiado a|investment account|cuenta de inversion|flexible cash/;
+  /* Pasar dinero a la hucha del mismo banco no cambia lo que se tiene: el saldo que se guarda ya las suma. */
+  const HUCHA = /^(to|from|a|de) (pocket|hucha|ahorros|savings)|^pocket|cuenta remunerada/, hucha = m => !!m.x && HUCHA.test(plano(m.c));
   /* El titular: el nombre que varias veces manda dinero a la cuenta y varias lo recibe de ella. Se pregunta antes de guardar. */
   const PERSONA = [/^(?:pago|payment|transferencia|transfer) (?:de|from) (\S+ \S.*)/, /^(?:to|a|transferencia a|transfer to) (\S+ \S.*)/];
   const persona = (m, r = PERSONA[m.i > 0 ? 0 : 1]) => plano(m.c).match(r)?.[1] || '';
@@ -89,22 +91,29 @@
     for (const m of movs) if (!m.x && (x.l.includes(m) || plano(m.c).replace(/^bizum (a|de) /, '').replace(/\./g, '') === bizum)) m.y = m.x = true;
     return nombre(x.n.toUpperCase());
   };
+  /* El último saldo que dice el banco. Unos ponen lo más nuevo arriba y otros abajo: lo dicen las fechas o, si son iguales, las sumas. [fecha, saldo, importe] */
+  const ultimoSaldo = l => {
+    l = l.filter(x => x[1] !== null); if (!l.length) return null; const a = l[0], z = l.at(-1), casa = (x, y, i) => Math.abs(x[1] + i - y[1]) < .006; let arriba = a[0] > z[0];
+    if (a[0] === z[0]) arriba = l.filter((x, k) => k && casa(x, l[k - 1], l[k - 1][2])).length > l.filter((x, k) => k && casa(l[k - 1], x, x[2])).length;
+    const u = arriba ? a : z; return { f: u[0], s: Math.round(u[1] * 100) / 100 };
+  };
+  const sumaSaldos = l => { l = l.filter(Boolean); return l.length ? { saldo: { f: l.map(x => x.f).sort().at(-1), s: Math.round(l.reduce((a, x) => a + x.s, 0) * 100) / 100 } } : {}; };
   /* El «extracto consolidado» de Revolut: muchas tablas en un archivo. Solo cuentan las de movimientos, y su saldo dice si falta alguno. */
   const consolidado = filas => {
-    const tablas = [], movs = []; let col = null, t = null, moneda = '', saltadas = 0, malas = 0;
+    const tablas = [], movs = [], cierres = []; let col = null, ahorro = false, t = null, moneda = '', saltadas = 0, malas = 0;
     for (const r of filas) {
       const h = Array.from(r || [], plano), en = x => h.findIndex(y => x.test(y)), todas = x => h.map((y, i) => x.test(y) ? i : -1).filter(i => i >= 0), f = en(/^(fecha|date)$/);
       if (f >= 0) { const c = { f, c: en(/^(descripcion|description)$/), k: en(/^(categoria|category)$/), i: todas(/^(entradas\/salidas|money in|in\/out)/), s: todas(/^(saldo|balance)$/) }; col = c.c >= 0 && c.k >= 0 && c.i.length && c.s.length ? c : null; if (col) tablas.push(t = []); continue; }
-      const z = h.find(Boolean); if (!z) continue; moneda = z.match(/\(([a-z]{3})\)$/)?.[1] || moneda; if (!col) continue;
+      const z = h.find(Boolean); if (!z) continue; if (/resumenes$|summar(y|ies)$/.test(z)) ahorro = /ahorro|saving/.test(z); const cie = h.findIndex(x => /^(saldo de cierre|closing balance)$/.test(x)); if (ahorro && cie >= 0) { const v = r.slice(cie + 1).find(x => /€/.test(x)); if (v) cierres.push(numero(v)); } moneda = z.match(/\(([a-z]{3})\)$/)?.[1] || moneda; if (!col) continue;
       const d = fecha(r[col.f]); if (!d) { col = null; continue; }
       const euros = l => { const v = l.map(k => r[k]).find(x => typeof x === 'number' ? moneda === 'eur' : /€|eur/i.test(x)); return v === undefined ? null : numero(v); }, n = euros(col.i), s = euros(col.s); if (n === null) { saltadas++; continue; }
-      const c = deRevolut(String(r[col.c] ?? '').replace(/\s+/g, ' ').trim()) || 'Sin concepto'; t.push([n, s]);
+      const c = deRevolut(String(r[col.c] ?? '').replace(/\s+/g, ' ').trim()) || 'Sin concepto'; t.push([n, s, d]);
       if (n) movs.push({ f: d, i: n, c: c.slice(0, 140), d: '', ...((/^(cambio|exchange)/.test(h[col.k]) || APARTE.test(plano(c))) && { x: true }) });
     }
     if (!tablas.length) return null;
     const falla = (l, a, b) => l.filter((x, i) => i && x[1] !== null && l[i - 1][1] !== null && Math.abs(l[i - 1][1] + l[i - a][0] * b - x[1]) > .006).length;
     for (const l of tablas) malas += Math.min(falla(l, 0, 1), falla(l, 1, -1));
-    return { movs, saltadas, banco: 'Revolut', cuadra: !malas, malas, yo: dueno(movs) };
+    return { movs, saltadas, banco: 'Revolut', cuadra: !malas, malas, yo: dueno(movs), ...sumaSaldos([...tablas.map(l => ultimoSaldo(l.map(([n, s, d]) => [d, s, n]))), ...cierres.map(s => ({ f: movs.map(m => m.f).sort().at(-1) || '', s }))]) };
   };
   const decimal = v => typeof v === 'number' ? v : /^[-+]?\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? +v : numero(v);
   const movimientos = (filas, archivo = '') => {
@@ -113,16 +122,18 @@
     if (!col) return null;
     const banco = col.b || cualBanco(archivo) || cualBanco(filas.slice(0, i - 1).flat().join(' '));
     if (col.b) {
-      const movs = []; let saltadas = 0;
+      const movs = [], sal = new Map(); let saltadas = 0;
       for (const r of filas.slice(i)) {
         if (!r || !r.some(x => String(x ?? '').trim())) continue; if (col.mal?.(r)) continue;
         const f = fecha(String(r[col.f] ?? '').slice(0, 10)) || fecha(r[col.f]), n = decimal(r[col.importe]), q = col.comision >= 0 ? Math.abs(decimal(r[col.comision]) || 0) : 0, t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))], total = Math.round((n - q) * 100) / 100;
-        if (!f || n === null || (col.divisa >= 0 && !/^(eur|€|)$/i.test(String(r[col.divisa] ?? '').trim()))) { saltadas++; continue; } if (!total) continue;
+        if (!f || n === null || (col.divisa >= 0 && !/^(eur|€|)$/i.test(String(r[col.divisa] ?? '').trim()))) { saltadas++; continue; }
+        if (col.saldo >= 0) { const s = decimal(r[col.saldo]), k = r[col.prod]; if (s !== null && !/invest|inversion/.test(plano(k))) sal.set(k, [...(sal.get(k) || []), [f, s, total]]); }
+        if (!total) continue;
         movs.push({ f, i: total, c: ((col.b === 'Revolut' ? deRevolut(t[0] || '') : t[0]) || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140), ...(col.aparte(r) && { x: true }) });
       }
-      return { movs, saltadas, banco, ...(col.b === 'Revolut' && { yo: dueno(movs) }) };
+      return { movs, saltadas, banco, ...(col.b === 'Revolut' && { yo: dueno(movs) }), ...sumaSaldos([...sal.values()].map(ultimoSaldo)) };
     }
-    const movs = []; let saltadas = 0;
+    const movs = [], sal = []; let saltadas = 0;
     for (const r of filas.slice(i)) {
       if (!r || !r.some(x => String(x ?? '').trim())) continue;
       const f = fecha(r[col.f]);
@@ -131,8 +142,9 @@
       if (!f || !n) { saltadas++; continue; }
       const t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))];
       movs.push({ f, i: Math.round(n * 100) / 100, c: (t[0] || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140) });
+      const s = col.saldo >= 0 ? numero(r[col.saldo]) : null; if (s !== null) sal.push([f, Math.round(s * 100) / 100, movs.at(-1).i]);
     }
-    return { movs, saltadas, banco };
+    return { movs, saltadas, banco, ...sumaSaldos([ultimoSaldo(sal)]) };
   };
 
   /* Mismo extracto dos veces: no duplica. Dos cafés iguales el mismo día: se quedan los dos. */
@@ -301,5 +313,5 @@
   };
   const tardeLibre = (evs, f) => !enDia(evs, f).some(e => !e.dia && e.fin > `${f}T19:00` && e.ini < `${f}T23:00`);
 
-  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, bancos, BANCOS, CATS, limpio, nombre, clave, categoria, fijos, preparar, comun, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
+  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, bancos, hucha, BANCOS, CATS, limpio, nombre, clave, categoria, fijos, preparar, comun, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
 })(globalThis);

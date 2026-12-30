@@ -2,7 +2,7 @@
 
 El iPhone manda cada pago a la Raspberry según ocurre. Ella lo guarda en un archivo de texto, contesta con lo que llevas hoy y sirve el panel al móvil. Los datos se quedan en casa.
 
-Hacia fuera solo pide dos cosas, y solo si las activas: tu calendario (a Google o a quien lo tenga) y el tiempo (a Open-Meteo, con las coordenadas de tu ciudad).
+Hacia fuera solo pide dos cosas, y solo si las activas: tu calendario (a Google o a quien lo tenga) y el tiempo (a Open-Meteo, con las coordenadas de tu ciudad: temperatura y lluvia por horas, viento, sol, aire y polen).
 
 ## Qué hace falta
 
@@ -87,6 +87,12 @@ Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de t
 
 Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y cuenta una sola vez.
 
+## El saldo en teoría
+
+Es el último saldo que dijo cada banco más lo que ha pasado después. Sale del extracto, si trae columna de saldo, o de lo que escribas una vez en Dinero, «Escribir o corregir un saldo». No cuenta fondos ni acciones. Una nómina o un recibo posteriores al último extracto faltan hasta que traigas el siguiente, salvo que el banco avise al iPhone.
+
+Los extractos subidos antes de esta versión no guardaron el saldo: hay que elegir otra vez los mismos archivos. No se duplica nada.
+
 ## Cuidados
 
 - **Copias.** Hay una diaria en `~/panel-de-vida/datos/copias`, pero está en la misma tarjeta SD. Descarga una de vez en cuando desde Conexiones y guárdala fuera.
@@ -104,6 +110,8 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 - Los Bizum que recibes y las devoluciones se restan del gasto, no cuentan como ingreso. Cada uno se resta del pago reciente en el que cabe; el banco no dice cuál era. En `gastos.csv`, `importe` es lo que se movió e `importe_neto`, lo que cuenta.
 - `web/extracto-pdf.js`: el extracto en PDF de Trade Republic, comprobado contra el saldo de cada fila.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
+- `web/almanaque.js`: santos, refranes, luna llena y festivos nacionales ([artículo 45 del Real Decreto 2001/1983](https://www.boe.es/eli/es/rd/1983/07/28/2001/con)). Los días de santo que no se pudieron confirmar no están.
+- `web/hoy.js`: la estampa del cielo y la frase del día. Cada candidata tiene un peso; gana la mayor.
 - `web/demo.js`: datos inventados para el ejemplo.
 - `servidor.mjs`: recibe, guarda y sirve. Sin dependencias.
 - `arrancar.mjs`: lo mismo en un ordenador, con guía para conectar el iPhone.

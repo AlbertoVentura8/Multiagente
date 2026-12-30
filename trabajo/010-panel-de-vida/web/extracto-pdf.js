@@ -49,7 +49,7 @@
       });
     }
     if (!movs.length) return null;
-    return { movs, saltadas, banco: 'Trade Republic', cuadra: !malas && !saltadas && (final === null || Math.abs(final - saldo) < .006), malas };
+    return { movs, saltadas, banco: 'Trade Republic', cuadra: !malas && !saltadas && (final === null || Math.abs(final - saldo) < .006), malas, ...(saldo !== null && { saldo: { f: movs.map(m => m.f).sort().at(-1), s: red(saldo) } }) };
   };
 
   /* Las letras de cada página, con el lector de Mozilla. No se abre nada de fuera. */

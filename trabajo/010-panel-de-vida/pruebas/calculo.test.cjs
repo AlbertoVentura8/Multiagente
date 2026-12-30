@@ -1,5 +1,5 @@
 const { test } = require('node:test'), A = require('node:assert/strict');
-for (const f of ['motor', 'vida', 'demo']) require(`../web/${f}.js`);
+for (const f of ['motor', 'vida', 'almanaque', 'hoy', 'demo']) require(`../web/${f}.js`);
 const { Motor: M, Vida: V, Demo } = globalThis, Q = { f: '2026-12-30', h: '10:00' }, HOY = '2026-12-30';
 const lee = t => V.linea(t, Q), pago = (t, i, c) => { const a = lee(t); A.equal(a?.k, 'pago', t); A.equal(a.i, i, t); if (c !== undefined) A.equal(a.c, c, t); return a; };
 
@@ -135,7 +135,7 @@ test('dos bancos con el mismo cargo el mismo día: se quedan los dos; el extract
 require('../web/extracto-pdf.js');
 const [mayor, menor] = process.versions.node.split('.').map(Number);
 test('extracto en PDF de Trade Republic: todas las filas y el saldo cuadra', { skip: mayor < 22 || (mayor === 22 && menor < 13) }, async () => {
-  const p = await ExtractoPdf.abrir(new Uint8Array(require('fs').readFileSync(__dirname + '/extracto-inventado.pdf')), require('url').pathToFileURL(__dirname + '/../web/').href), r = ExtractoPdf.leer(p);
+  const p = await ExtractoPdf.abrir(new Uint8Array(require('fs').readFileSync(__dirname + '/extracto-inventado.pdf')), require('url').pathToFileURL(__dirname + '/../web/').href), r = ExtractoPdf.leer(p); A.ok(Number.isFinite(r.saldo.s) && r.saldo.f === r.movs.map(m => m.f).sort().at(-1), 'el PDF también dice el saldo');
   A.equal(r.movs.length, 90); A.equal(r.cuadra, true); A.equal(r.banco, 'Trade Republic'); A.deepEqual(r.movs.slice(0, 2), [{ f: '2026-01-01', i: 500, c: 'Incoming transfer from Persona Inventada', d: 'Transferencia' }, { f: '2026-01-04', i: -3.2, c: 'CAFETERIA EL SOL', d: 'Transacción con tarjeta' }]);
   A.ok(r.movs[2].x); A.equal(r.movs[2].i, -150); A.equal(r.movs[4].i, 12.5); A.match(r.movs[4].c, /^Reembolso ZAPATERIA 12,50$/); A.equal(M.preparar(r.movs, {}).l[2].cat, 'nada');
   const iban = p.map(l => l.map(q => q.t.includes('Incoming transfer') ? { ...q, t: 'Ingreso aceptado: ES0000000000000000000000 a DE00000000000000000000' } : q)); A.equal(ExtractoPdf.leer(iban).movs[0].c, 'Ingreso aceptado');
@@ -225,4 +225,73 @@ test('lo que te devuelven se resta del gasto y no cuenta como ingreso', () => {
   /* nómina, transferencias y fijos no se tocan; y con otra categoría un Bizum vuelve a ser ingreso */
   A.deepEqual(q(p([['2026-10-01', -800, 'ALQUILER PISO'], ['2026-10-02', -5, 'BAR SOL'], ['2026-10-03', 1500, 'NOMINA EMPRESA SOL'], ['2026-10-04', 3, 'Transferencia de Ana']])), [-800, -5, 1500, 3]);
   A.deepEqual(M.preparar([{ f: '2026-10-01', i: -50, c: 'BAR SOL', d: '' }, { f: '2026-10-02', i: 20, c: 'Bizum recibido', d: '' }], { 'bizum recibido': 'otros' }).l.map(m => m.q), [-50, 20]);
+});
+
+test('saldo en teoría: lo último que dijo cada banco y lo que ha pasado después', () => {
+  const m = (f, i, c, b) => ({ f, i, c, d: '', b }), pago = (f, h, i, c, b) => ({ k: 'pago', f, h, i, c, ...(b && { b, banco: true }) }), HOY = '2026-10-20';
+  const movs = [m('2026-10-01', 1000, 'NOMINA', 'Uno'), m('2026-10-10', -100, 'TRANSFERENCIA A OTRO', 'Uno'), m('2026-10-11', 100, 'INGRESO', 'Dos'), m('2026-10-12', -30, 'BAR SOL', 'Dos')];
+  const s = (saldos, ap = []) => { const e = { movs, apuntes: ap, saldos }; return V.saldo(e, V.reune(e, HOY).P, HOY); };
+  assertNull(s({})); assertNull(s(undefined));
+  let r = s({ Uno: { f: '2026-10-10', s: 900 }, Dos: { f: '2026-10-12', s: 70 } }); A.equal(r.total, 970); A.deepEqual(r.bancos.map(x => [x.b, x.s]), [['Uno', 900], ['Dos', 70]]); A.deepEqual(r.falta, []);
+  /* la serie de atrás: antes de la nómina no había nada, y mover dinero entre bancos no cambia el total */
+  const en = f => r.serie.find(x => x.f === f)?.s; A.equal(en('2026-10-20'), 970); A.equal(en('2026-10-12'), 970); A.equal(en('2026-10-11'), 1000);
+  /* un pago del iPhone posterior al extracto resta; el que ya está en el extracto, no; el anterior a todos los saldos, tampoco */
+  r = s({ Uno: { f: '2026-10-10', s: 900 }, Dos: { f: '2026-10-12', s: 70 } }, [pago('2026-10-19', '13:00', -12.5, 'Bar Luna'), pago('2026-10-12', '21:00', -30, 'Bar Sol'), pago('2026-10-05', '10:00', -8, 'Otro banco')]); A.equal(r.total, 957.5); A.equal(r.aparte, -12.5); A.equal(r.serie.at(-2).s, 957.5); A.equal(r.serie.at(-3).s, 970);
+  /* con el banco sabido, va a su banco; y una nómina recibida suma */
+  r = s({ Uno: { f: '2026-10-10', s: 900 }, Dos: { f: '2026-10-12', s: 70 } }, [pago('2026-10-19', '13:00', -10, 'Bar Luna', 'Dos')]); A.equal(r.bancos.find(x => x.b === 'Dos').s, 60);
+  /* pasar dinero a la hucha del mismo banco no lo hace desaparecer; una recarga sí cuenta */
+  { const e = { movs: [{ ...m('2026-10-01', 50, 'Recarga con Apple Pay', 'Uno'), x: true }, { ...m('2026-10-02', -40, 'To Cuenta Remunerada', 'Uno'), x: true }, m('2026-10-03', -5, 'BAR SOL', 'Uno'), { ...m('2026-10-05', -10, 'To Cuenta Remunerada', 'Uno'), x: true }], apuntes: [], saldos: { Uno: { f: '2026-10-03', s: 45 } } }, q = V.saldo(e, V.reune(e, HOY).P, HOY); A.equal(q.total, 45); A.equal(q.serie[0].s, 50); A.equal(q.serie.find(x => x.f === '2026-10-02').s, 50); }
+  /* saldo escrito a mano hoy a las 14:00: lo pagado por la mañana ya está dentro */
+  r = s({ Uno: { f: HOY, s: 500, m: true, h: '14:00' } }, [pago(HOY, '09:00', -5, 'Café'), pago(HOY, '18:00', -7, 'Pan')]); A.equal(r.total, 493); A.deepEqual(r.falta, ['Dos']);
+});
+const assertNull = x => A.equal(x, null);
+
+test('cada lector dice el último saldo, esté arriba o abajo', () => {
+  const l = f => M.movimientos(f, 'banco.csv').saldo, C = ['Fecha', 'Concepto', 'Importe', 'Saldo'];
+  A.deepEqual(l([C, ['01/10/2026', 'UNO', '-10,00', '90,00'], ['02/10/2026', 'DOS', '-20,00', '70,00']]), { f: '2026-10-02', s: 70 });
+  A.deepEqual(l([C, ['02/10/2026', 'DOS', '-20,00', '70,00'], ['01/10/2026', 'UNO', '-10,00', '90,00']]), { f: '2026-10-02', s: 70 });
+  A.deepEqual(l([C, ['02/10/2026', 'DOS', '-20,00', '70,00'], ['02/10/2026', 'UNO', '-10,00', '90,00']]), { f: '2026-10-02', s: 70 }, 'mismo día, lo nuevo arriba');
+  A.deepEqual(l([C, ['02/10/2026', 'UNO', '-10,00', '90,00'], ['02/10/2026', 'DOS', '-20,00', '70,00']]), { f: '2026-10-02', s: 70 }, 'mismo día, lo nuevo abajo');
+  A.equal(l([C.slice(0, 3), ['01/10/2026', 'UNO', '-10,00']]), undefined);
+  const R = ['Type', 'Product', 'Started Date', 'Completed Date', 'Description', 'Amount', 'Fee', 'Currency', 'State', 'Balance'], fila = (p, f, i, s, e = 'COMPLETED') => ['Card Payment', p, `${f} 10:00:00`, `${f} 11:00:00`, 'Bar Sol', i, '0.00', 'EUR', e, s];
+  A.deepEqual(l([R, fila('Current', '2026-10-01', '-10.00', '90.00'), fila('Current', '2026-10-02', '-20.00', '70.00'), fila('Savings', '2026-10-02', '5.00', '305.50'), fila('Current', '2026-10-03', '-9.00', '', 'PENDING')]), { f: '2026-10-02', s: 375.5 });
+});
+
+test('el tiempo por horas y las cuentas atrás', () => {
+  const p = Array(24).fill(10), k = Array(24).fill(3); p[17] = 70; p[18] = 80; k[17] = k[18] = 61; A.deepEqual(V.lluvia({ p, k }), { a: 17, b: 19, p: 80, que: 'lluvia' }); A.equal(V.lluvia({ p, k }, 19), null); A.equal(V.lluvia({ p, k: Array(24).fill(3) }), null, 'nublado con probabilidad no es lluvia'); A.equal(V.lluvia({ max: 1 }), null); A.equal(V.lluvia(null), null);
+  k[17] = 73; A.equal(V.lluvia({ p, k }).que, 'nieve');
+  const ev = (t, f, dia = true) => ({ t, ini: dia ? f : `${f}T10:00`, fin: dia ? M.mas(f, 1) : `${f}T11:00`, dia }), l = V.cuentas([ev('Pádel', '2026-10-22', false), ev('Dentista', '2026-10-25', false), ev('Viaje a Roma', '2026-11-02'), ev('Viaje a Roma', '2026-11-03'), ev('Mañana', '2026-10-21'), ev('Lejos', '2027-03-01')], '2026-10-20'); A.deepEqual(l.map(x => [x.t, x.n]), [['Dentista', 5], ['Viaje a Roma', 13]]);
+  const c = V.cuerpo([{ k: 'salud', f: '2026-10-19', h: '08:00', sue: 6, pas: 5000 }, { k: 'salud', f: '2026-10-20', h: '08:00', sue: 8 }], '2026-10-20'); A.equal(c.sue7, 6); A.equal(c.hoy.sue, 8); A.equal(c.ayer.pas, 5000); A.equal(c.sue28, null); A.equal(V.cuerpo([], '2026-10-20'), null);
+});
+
+test('almanaque: santos, festivos, Pascua y lo que queda de año', () => {
+  const Q = globalThis.Almanaque; A.equal(Q.santo('2026-03-19').t, 'San José'); A.equal(Q.santo('2026-12-30').t, 'San Raúl'); A.equal(Q.santo('2026-02-07'), null);
+  A.deepEqual([2024, 2025, 2026, 2027, 2038].map(Q.pascua), ['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28', '2038-04-25']); A.equal(Q.festivo('2027-03-26'), 'Viernes Santo'); A.equal(Q.festivo('2026-10-12'), 'Fiesta Nacional'); A.equal(Q.festivo('2026-10-13'), '');
+  A.deepEqual(Q.proxFestivo('2026-12-30'), { f: '2027-01-01', t: 'Año Nuevo', n: 2 }); A.deepEqual(Q.cuenta('2026-12-30'), { n: 364, t: 365, queda: 1, semana: 53 }); A.equal(Q.cuenta('2028-12-31').n, 366); A.equal(Q.cuenta('2027-01-01').semana, 53); A.equal(Q.cuenta('2027-01-04').semana, 1);
+  A.equal(Q.cambioHora('2026-10-24'), 'atrasa', 'la víspera, que es cuando sirve'); A.equal(Q.cambioHora('2026-10-25'), ''); A.equal(Q.cambioHora('2026-03-28'), 'adelanta');
+  /* lunas llenas publicadas: 3 de enero y 24 de diciembre de 2026 (con un día de margen, porque aquí es una cuenta aproximada) */
+  A.ok(Math.abs(M.entre(Q.proxLuna('2026-12-10').f, '2026-12-24')) <= 1); A.ok(Math.abs(M.entre(Q.proxLuna('2025-12-20').f, '2026-01-03')) <= 1);
+  for (let f = '2027-01-01'; f < '2028-01-01'; f = M.mas(f, 1)) A.ok(Q.refran(f) && Q.refran(f).endsWith('.'), f); A.match(Q.refran('2027-04-13'), /ni te cases/);
+  const g = Q.gente({ l: [{ c: 'Bizum a Raúl P.' }, { c: 'Bizum recibido' }] }, [{ t: 'Cena con Javier y Marta' }]); A.deepEqual(Q.felicita('2026-12-30', g), ['Raúl']); A.deepEqual(Q.felicita('2026-12-03', g), ['Javier']); A.deepEqual(Q.felicita('2026-02-07', g), []);
+});
+
+test('la portada elige lo que importa, y no siempre es el dinero', () => {
+  const J = globalThis.Hoy, HOY = '2026-10-21', ev = (t, a, b, f = HOY) => ({ t, ini: `${f}T${a}`, fin: `${f}T${b}`, dia: false }), dia1 = (t, f = HOY) => ({ t, ini: f, fin: M.mas(f, 1), dia: true }), P0 = { l: [], fijos: [] }, lluvia = (a, b, k = 61) => ({ max: 15, min: 8, llu: 5, cod: k, p: Array.from({ length: 24 }, (_, h) => h >= a && h < b ? 80 : 5), k: Array.from({ length: 24 }, (_, h) => h >= a && h < b ? k : 3) });
+  const p = o => J.portada({ hoy: HOY, h: '10:00', evs: [], t: null, P: P0, cu: null, gente: new Map(), ...o });
+  A.equal(p({ evs: [ev('Dentista', '10:40', '11:30')], t: lluvia(11, 14) }).t, 'Dentista en 40 minutos'); A.match(p({ evs: [ev('Dentista', '10:40', '11:30')], t: lluvia(11, 14) }).s, /Lluvia desde las 11:00\./);
+  A.equal(p({ evs: [ev('Cena', '21:00', '23:00')], t: lluvia(12, 14) }).t, 'Lluvia desde las 12:00: coge paraguas'); A.equal(p({ t: lluvia(8, 13) }).t, 'Lluvia hasta las 13:00'); A.equal(p({ t: lluvia(12, 14, 73) }).t, 'Nieve desde las 12:00');
+  A.equal(p({ evs: [ev('Taller', '09:00', '12:00')] }).t, 'Taller, hasta las 12:00'); A.equal(p({ evs: [dia1('Cumpleaños de Ana'), ev('Cena', '21:00', '23:00')] }).t, 'Hoy, Cumpleaños de Ana');
+  A.equal(p({ hoy: '2026-10-12' }).t, 'Hoy es festivo: Fiesta Nacional'); A.match(p({ hoy: '2026-10-24', h: '20:00' }).t, /Esta noche se atrasa una hora el reloj/);
+  A.equal(p({ P: { l: [], fijos: [{ nombre: 'Alquiler', importe: 640, proximo: '2026-10-22' }] } }).t, 'Mañana te cobran Alquiler'); A.match(p({ cu: { hoy: { sue: 5 }, sue28: 7 } }).t, /Has dormido 5\u00a0h, 2\u00a0h menos de lo normal/);
+  A.equal(p({ h: '19:30', evs: [ev('Médico', '09:15', '10:00', '2026-10-22')] }).t, 'Mañana, Médico a las 09:15'); A.equal(p({}).t, 'Hoy es Santa Úrsula'); A.equal(p({ hoy: '2026-10-22' }).t, 'Hoy es jueves');
+  A.equal(J.paso({ citas: [{ t: 'Pádel' }], gasto: 16 }, true), 'Tuviste Pádel y gastaste 16\u00a0€'); A.equal(J.paso({ citas: [], gasto: 0 }, true), 'No gastaste nada'); A.equal(J.paso({ citas: [], pas: 8400 }, false), 'Anduviste 8.400 pasos'); A.equal(J.paso({ citas: [] }, false), 'De este día no hay nada apuntado');
+});
+
+test('la estampa sigue la hora, la luna y el tiempo, y nunca sale a medias', () => {
+  const J = globalThis.Hoy; for (const f of ['2026-01-15', '2026-04-20', '2026-06-21', '2026-08-01', '2026-12-25']) { const s = V.sol(f, 40.42, -3.7); for (let m = 0; m < 1440; m += 45) for (const q of [0, 1, 2, 3, 'n', 'l', 's', 't', null]) { const x = J.escena(f, m, s, V.luna(f).e, q, 10); A.ok(x.svg.startsWith('<svg') && !/NaN|undefined|null/.test(x.svg), `${f} ${m} ${q}`); } A.deepEqual([J.momento(180, s), J.momento(s.sale, s), J.momento((s.sale + s.pone) / 2, s), J.momento(s.pone, s)], ['noche', 'alba', 'dia', 'ocaso']); }
+});
+
+test('pasos de ayer se apuntan en ayer, y el sueño vale en horas y minutos', () => {
+  const l = V.linea('30 Dec 2026 at 08:10| Pasos ayer 8.432 count'); A.deepEqual([l.f, l.pas], ['2026-12-29', 8432]); A.equal(V.linea('2026-12-30 08:10 | Pasos de ayer: 7120').f, '2026-12-29'); A.equal(V.linea('2026-12-30 08:10 | Pasos 500').f, '2026-12-30');
+  A.equal(V.linea('2026-12-30 08:10 | Sueño 7:12:30').sue, 7.2); A.equal(V.linea('2026-12-30 08:10 | Sueño 23:40-07:10').sue, 7.5);
 });
