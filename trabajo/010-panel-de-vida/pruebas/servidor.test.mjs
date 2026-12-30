@@ -35,6 +35,10 @@ test('entiende el importe con el iPhone en español o en inglés', async () => {
   const antes = (await datos()).apuntes.length, casos = [['1,41 €', '1,41'], ['€1.42', '1,42'], ['€1,43', '1,43'], ['€1,234.50', '1.234,50'], ['1.235,50 €', '1.235,50'], ['€1,236', '1.236'], ['EUR 3.20', '3,20'], ['3,21\u00a0€', '3,21']];
   for (const [i, x] of casos) { const f = new FormData(); f.append(i.includes('EUR') ? 'Import' : 'importe', i); f.append(i.includes('EUR') ? 'commercio' : 'comercio', 'Idioma'); const t = await pide('/diario', { method: 'POST', body: f }).then(r => r.text()); A.ok(t.startsWith(`${x}\u00a0€, Idioma.`), `${i} → ${t}`); } A.equal((await datos()).apuntes.length, antes + casos.length);
 });
+test('con el ordenador apagado no se pierde nada: el diario llega entero después', async () => {
+  const l = ['2026-11-02 09:10 | €1.45 | Quiosco Uno', '2026-11-02 21:30 | €1,234.50 | Muebles', '2026-11-03 08:05 | 2.234,50 € | Taller', '2026-11-03 09:00 | 12,40 € | Bar 1,234'], manda = n => pide('/diario', { method: 'POST', body: l.slice(0, n).join('\n') + '\n', headers: { 'Content-Type': 'text/plain' } }).then(r => r.text());
+  await manda(1); await para(); await arranca(); await manda(4); A.equal(await manda(4), 'Nada nuevo.'); A.deepEqual((await datos()).apuntes.filter(a => a.f.startsWith('2026-11')).map(a => [a.f, a.h, a.i, a.c]), [['2026-11-02', '09:10', -1.45, 'Quiosco Uno'], ['2026-11-02', '21:30', -1234.5, 'Muebles'], ['2026-11-03', '08:05', -2234.5, 'Taller'], ['2026-11-03', '09:00', -12.4, 'Bar 1,234']]);
+});
 test('aprende su dirección cuando entran por Tailscale, y solo entonces', async () => {
   const con = (h, sin) => pide('/resumen', { sin, headers: { 'X-Forwarded-Host': h } }); await con('casa.tail1.ts.net', true); await con('malo.example.com'); await con('x.ts.net.example.com'); A.equal((await datos()).direccion, ''); await con('casa.tail1.ts.net'); A.equal((await datos()).direccion, 'https://casa.tail1.ts.net');
 });

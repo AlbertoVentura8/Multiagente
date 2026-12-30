@@ -18,6 +18,7 @@
     return { f: ff, h: h[4] && +h[4] < 24 && +h[5] < 60 ? `${p2(+h[4])}:${h[5]}` : '', resto: t.slice(r[0].length).replace(/^\s*[|·;,–-]\s*/, '') };
   };
   const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`, DIN = new RegExp(String.raw`([-−]\s?)?(?:€\s?(${NUM})|(${NUM})\s?(?:€|euros?\b|eur\b))`, 'gi');
+  const MILES = /€\s?([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?(?![\d.,]*\d)|(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?\s?€/g; /* miles escritos a la inglesa */
   const CALLA = /c[oó]digo|\bclave|contrase|\bpin\b|\botp\b|token/i, FALLO = /rechazad|denegad|cancelad|anulad|no se ha podido|no autorizad|fallid|insuficiente/i;
   const ENTRA = /has recibido|recibido|te ha(n)? (enviado|hecho|pagado|devuelto)|ingreso|abono|devoluci|reembols|n[oó]mina/i;
   const SUYO = new RegExp(String.raw`^(?:banco\s+)?(?:has recibido\s+)?[-−]?\s?(?:€\s?)?(?:${NUM})\s?(?:€|euros?|eur)?\s*[|·]`, 'i');
@@ -31,7 +32,7 @@
   };
   /* Devuelve un apunte, o null si no se entiende. Los avisos con claves no se guardan nunca. */
   const linea = (texto, cuando = {}) => {
-    let t = String(texto ?? '').replace(/[\u00a0\u202f]/g, ' ').trim(); if (!t) return null;
+    let t = String(texto ?? '').replace(/[\u00a0\u202f]/g, ' ').replace(MILES, (x, a, b, c, d) => (a || c).replace(/,/g, '') + (b || d || '').replace('.', ',') + ' €').trim(); if (!t) return null;
     const s = sello(t), f = s?.f || cuando.f, h = s?.h || cuando.h || ''; if (s) t = s.resto; if (!f || !t) return null;
     const suyo = SUYO.test(t); if (!suyo && CALLA.test(t)) return null; /* «12,40 € | Pin y Pon» es una tienda, no un PIN */
     let r; const p = plano(t);
