@@ -215,12 +215,28 @@
   /* La media de siempre, pero con los días más caros recortados al siguiente: uno excepcional no la dispara. */
   const comun = l => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), k = o.length >= 4 ? Math.max(1, Math.round(o.length * .1)) : 0, tope = o[o.length - 1 - k]; return suma(o.map(x => Math.min(x, tope))) / o.length; };
 
+  /* Lo que te devuelven no es un ingreso: se resta de lo que pagaste. «q» es lo que cuenta de cada movimiento; «i», lo que se movió.
+     Una devolución, del mismo comercio. Un Bizum, del pago reciente en el que cabe (mejor algo que se comparte) y, si no cabe en ninguno, de los más cercanos.
+     Lo que no encuentra gasto del que restarse sigue siendo un ingreso. */
+  const SOLO_TUYO = ['compras', 'salud', 'bizum', 'efectivo'];
+  const descuenta = l => {
+    for (const m of l) m.q = m.i;
+    const c2 = n => Math.round(n * 100) / 100, gasto = m => m.i <= -1 && !m.fijo && m.cat !== 'nada' && m.q < 0;
+    const quita = (p, m) => { const v = c2(Math.min(p.q, -m.q)); if (v <= 0) return; p.q = c2(p.q - v); m.q = c2(m.q + v) || 0; (p.de ||= []).push({ n: m.n, v }); };
+    const cerca = (n, dias, luego = 0) => { const r = []; for (let j = n - 1; j >= 0 && entre(l[j].f, l[n].f) <= dias; j--) r.push(l[j]); for (let j = n + 1; j < l.length && entre(l[n].f, l[j].f) <= luego; j++) (l[j].f === l[n].f ? r.unshift(l[j]) : r.push(l[j])); return r.filter(gasto); };
+    const bizum = m => m.cat === 'bizum' && /bizum/.test(plano(`${m.c} ${m.d || ''}`));
+    l.forEach((p, n) => { if (p.i <= 0 || p.x || ['nada', 'bizum', 'casa', 'efectivo'].includes(p.cat)) return; const k = cerca(n, 120).filter(m => m.k === p.k), m = k.find(m => m.q === -p.i) || k.find(m => -m.q >= p.i); for (const x of m ? [m] : k) quita(p, x); });
+    l.forEach((p, n) => { if (p.i <= 0 || !bizum(p)) return; const k = cerca(n, 14), m = k.find(m => -m.q >= p.q && !SOLO_TUYO.includes(m.cat)) || k.find(m => -m.q >= p.q); for (const x of m ? [m] : cerca(n, 45, 7)) if (p.q > 0) quita(p, x); });
+    return l;
+  };
+
   const preparar = (movs, reglas) => {
     const l = entreCuentas(movs.map((m, n) => ({ ...m, n, k: clave(m), cat: categoria(m, reglas) })), reglas), fs = fijos(l), kf = new Map(fs.map(x => [x.k, x]));
     for (const m of l) m.fijo = m.i < 0 && (m.cat === 'casa' || m.cat === 'subs' || (kf.has(m.k) && m.f >= kf.get(m.k).desde));
+    descuenta(l);
     return { l, fijos: fs, desde: l[0]?.f, activo: empieza(l), viaje: viajes(l), hasta: l.at(-1)?.f };
   };
-  const porCat = l => { const r = {}; for (const m of l) r[m.cat] = (r[m.cat] || 0) - m.i; for (const k in r) r[k] = Math.round(r[k] * 100) / 100; return r; };
+  const porCat = l => { const r = {}; for (const m of l) r[m.cat] = (r[m.cat] || 0) - m.q; for (const k in r) r[k] = Math.round(r[k] * 100) / 100; return r; };
 
   const completa = (p, lun, hoy) => { const dom = mas(lun, 6); return !!p.hasta && (p.hasta >= dom || (hoy > dom && p.hasta >= mas(dom, -2))); };
   const semana = (p, lun, hoy) => {
@@ -228,11 +244,11 @@
     const todo = p.l.filter(m => m.f >= lun && m.f <= dom), cuenta = todo.filter(m => m.cat !== 'nada'), dd = cuenta.filter(m => m.i < 0 && !m.fijo);
     const previas = [];
     for (let i = 1; i <= 20 && previas.length < 8; i++) { const a = mas(lun, -7 * i); if (!p.desde || mas(a, 3) < p.activo) break; if ([0, 1, 2, 3, 4, 5, 6].some(d => p.viaje.has(mas(a, d)))) continue; previas.push(de(a, mas(a, 6)).filter(m => m.i < 0 && !m.fijo)); }
-    const gasto = -suma(dd.map(m => m.i)) || 0, hay = previas.length >= 3, cats = porCat(dd), pc = previas.map(porCat);
-    const normal = hay ? comun(previas.map(l => -suma(l.map(m => m.i)))) : null, filas = [];
+    const gasto = -suma(dd.map(m => m.q)) || 0, hay = previas.length >= 3, cats = porCat(dd), pc = previas.map(porCat);
+    const normal = hay ? comun(previas.map(l => -suma(l.map(m => m.q)))) : null, filas = [];
     for (const c of new Set([...Object.keys(cats), ...pc.flatMap(Object.keys)])) { const n = hay ? comun(pc.map(x => x[c] || 0)) : null; if (cats[c] || n) filas.push({ c, hoy: cats[c] || 0, normal: n }); }
-    return { lun, dom, todo, gasto, normal, semanas: previas.length, cats: filas.sort((a, b) => b.hoy - a.hoy), fijo: -suma(cuenta.filter(m => m.i < 0 && m.fijo).map(m => m.i)) || 0, ingresos: suma(cuenta.filter(m => m.i > 0).map(m => m.i)),
-      dias: Array.from({ length: 7 }, (_, i) => { const f = mas(lun, i); return { f, v: -suma(dd.filter(m => m.f === f).map(m => m.i)) || 0 }; }), completa: completa(p, lun, hoy) };
+    return { lun, dom, todo, gasto, normal, semanas: previas.length, cats: filas.sort((a, b) => b.hoy - a.hoy), fijo: -suma(cuenta.filter(m => m.i < 0 && m.fijo).map(m => m.i)) || 0, ingresos: suma(cuenta.filter(m => m.i > 0).map(m => m.q)), devuelto: suma(dd.map(m => m.q - m.i)),
+      dias: Array.from({ length: 7 }, (_, i) => { const f = mas(lun, i); return { f, v: -suma(dd.filter(m => m.f === f).map(m => m.q)) || 0 }; }), completa: completa(p, lun, hoy) };
   };
 
   const eur = (n, d = 0) => { const [e, c] = Math.abs(n).toFixed(d).split('.'); return `${n < 0 && +n.toFixed(d) ? '−' : ''}${e.replace(/\B(?=(\d{3})+$)/g, '.')}${c ? ',' + c : ''}\u00a0€`; };

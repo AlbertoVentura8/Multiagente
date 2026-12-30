@@ -101,8 +101,8 @@ test('una prueba sin pago se ignora; un pago sin importe se enseña', () => {
 });
 test('la tabla CSV sale limpia y se vuelve a leer igual', () => {
   const e = { movs: [{ f: '2026-12-01', i: -650, c: 'ALQUILER; piso "A"' }, { f: '2026-12-02', i: 1800.5, c: 'NOMINA' }, { f: '2026-12-03', i: -3.2, c: '=HIPERVINCULO(1)' }], apuntes: V.diario('2026-12-30 19:46 | 23,90 € | Hipercor', {}).apuntes }, t = V.hojaCsv(e, HOY), l = t.slice(1).trimEnd().split('\r\n');
-  A.equal(t[0], '\ufeff'); A.equal(l[0], 'fecha;hora;importe;comercio;categoria;tipo;origen;banco;texto_original'); A.equal(l.length, 5); A.match(l[4], /^2026-12-30;19:46;-23,90;Hipercor;Supermercado;Día a día;iPhone;;Hipercor$/); A.ok(l[1].endsWith(';"ALQUILER; piso ""A"""'), l[1]); A.ok(l[3].endsWith(";'=HIPERVINCULO(1)"), l[3]); A.match(l[2], /;1800,50;.*;Ingreso;Banco;/);
-  const v = M.csv(t); A.equal(v.length, 5); A.ok(v.every(x => x.length === 9)); A.equal(M.numero(v[4][2]), -23.9);
+  A.equal(t[0], '\ufeff'); A.equal(l[0], 'fecha;hora;importe;comercio;categoria;tipo;origen;banco;texto_original;importe_neto'); A.equal(l.length, 5); A.match(l[4], /^2026-12-30;19:46;-23,90;Hipercor;Supermercado;Día a día;iPhone;;Hipercor;-23,90$/); A.ok(l[1].endsWith(';"ALQUILER; piso ""A""";-650,00'), l[1]); A.ok(l[3].endsWith(";'=HIPERVINCULO(1);-3,20"), l[3]); A.match(l[2], /;1800,50;.*;Ingreso;Banco;/);
+  const v = M.csv(t); A.equal(v.length, 5); A.ok(v.every(x => x.length === 10)); A.equal(M.numero(v[4][2]), -23.9);
 });
 const REVOLUT = `Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
 TOPUP,Current,2026-11-02 09:00:00,2026-11-02 09:00:05,Payment from Persona Inventada,300.00,0.00,EUR,COMPLETED,300.00
@@ -211,4 +211,18 @@ test('Revolut, extracto consolidado: solo los movimientos, con el saldo comproba
 test('dos personas que se mandan dinero alguna vez no son el titular', () => {
   const l = [['Tipo', 'Producto', 'Fecha de inicio', 'Descripción', 'Importe', 'Comisión', 'Divisa', 'Estado'], ...[[-41, 'Transferencia a Otra Persona'], [-42, 'Transferencia a Otra Persona'], [43, 'Transferencia de OTRA PERSONA'], [-5, 'Bar Sol']].map(([i, c], n) => ['Transferencia', 'Actual', `2026-07-0${n + 1} 10:00:00`, c, String(i), '0.00', 'EUR', 'COMPLETADO'])];
   const r = M.movimientos(l, 'x.csv'); A.equal(r.yo, null); A.equal(r.movs.length, 4); A.ok(!r.movs.some(m => m.x));
+});
+test('lo que te devuelven se resta del gasto y no cuenta como ingreso', () => {
+  const p = l => M.preparar(l.map(([f, i, c, d = '']) => ({ f, i, c, d })), {}), q = P => P.l.map(m => m.q);
+  /* cena de 80 y tres amigos: queda tu parte; la compra tuya, aunque sea más reciente, no se toca */
+  let P = p([['2026-10-03', -80, 'BAR SOL'], ['2026-10-04', -95, 'ZARA'], ['2026-10-05', 20, 'Bizum recibido'], ['2026-10-05', 20, 'Bizum de Ana'], ['2026-10-06', 20, 'Bizum recibido']]); A.deepEqual(q(P), [-20, -95, 0, 0, 0]);
+  const S = M.semana(P, '2026-09-28', '2026-10-30'); A.deepEqual([S.gasto, S.ingresos, S.devuelto], [115, 0, 60]); A.equal(S.cats.find(c => c.c === 'fuera').hoy, 20); A.equal(V.unDia(P, [], [], '2026-10-03', '').gasto, 20); A.equal(V.anuario(P, V.tabla(P, [], [], '2026-10-30'), '2026').dia, 115);
+  /* si no cabe en uno, en varios; y lo que sobra sigue siendo ingreso. Nunca en negativo */
+  P = p([['2026-10-03', -10, 'BAR SOL'], ['2026-10-04', -15, 'BAR LUNA'], ['2026-10-05', -.2, 'VENDING'], ['2026-10-06', 40, 'Bizum recibido']]); A.deepEqual(q(P), [0, 0, -.2, 15]);
+  A.deepEqual(q(p([['2026-06-03', -50, 'BAR SOL'], ['2026-10-06', 40, 'Bizum recibido']])), [-50, 40]);
+  /* devolución de una tienda: al mismo comercio, y mejor al importe exacto */
+  P = p([['2026-10-01', -30, 'TIENDA SOL'], ['2026-10-02', -58, 'TIENDA SOL'], ['2026-10-03', -70, 'BAR SOL'], ['2026-10-09', 30, 'TIENDA SOL']]); A.deepEqual(q(P), [0, -58, -70, 0]);
+  /* nómina, transferencias y fijos no se tocan; y con otra categoría un Bizum vuelve a ser ingreso */
+  A.deepEqual(q(p([['2026-10-01', -800, 'ALQUILER PISO'], ['2026-10-02', -5, 'BAR SOL'], ['2026-10-03', 1500, 'NOMINA EMPRESA SOL'], ['2026-10-04', 3, 'Transferencia de Ana']])), [-800, -5, 1500, 3]);
+  A.deepEqual(M.preparar([{ f: '2026-10-01', i: -50, c: 'BAR SOL', d: '' }, { f: '2026-10-02', i: 20, c: 'Bizum recibido', d: '' }], { 'bizum recibido': 'otros' }).l.map(m => m.q), [-50, 20]);
 });

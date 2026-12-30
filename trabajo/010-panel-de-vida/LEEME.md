@@ -101,6 +101,7 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 
 - `web/motor.js`: extractos, categorías, gastos fijos, semanas y calendario.
 - El extracto consolidado de Revolut (CSV) trae muchas tablas: solo se usan las de movimientos y se comprueba el saldo línea a línea. Los traspasos con el nombre del titular se apartan y se pregunta antes de guardar.
+- Los Bizum que recibes y las devoluciones se restan del gasto, no cuentan como ingreso. Cada uno se resta del pago reciente en el que cabe; el banco no dice cuál era. En `gastos.csv`, `importe` es lo que se movió e `importe_neto`, lo que cuenta.
 - `web/extracto-pdf.js`: el extracto en PDF de Trade Republic, comprobado contra el saldo de cada fila.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
 - `web/demo.js`: datos inventados para el ejemplo.
