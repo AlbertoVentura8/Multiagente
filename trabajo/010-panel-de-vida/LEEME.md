@@ -1,0 +1,90 @@
+# Panel de vida en una Raspberry Pi
+
+El iPhone manda cada pago a la Raspberry según ocurre. Ella lo guarda en un archivo de texto, contesta con lo que llevas hoy y sirve el panel al móvil. Los datos se quedan en casa.
+
+Hacia fuera solo pide dos cosas, y solo si las activas: tu calendario (a Google o a quien lo tenga) y el tiempo (a Open-Meteo, con las coordenadas de tu ciudad).
+
+## Qué hace falta
+
+- Una Raspberry Pi con Raspberry Pi OS de 2023 o posterior (Bookworm o Trixie), conectada a internet y siempre encendida. Los modelos Pi 1 y Pi Zero, sin el 2, no están comprobados.
+- Un iPhone con Apple Pay y la app Atajos.
+- Una cuenta de Tailscale. Es una red privada entre tus aparatos: evita abrir puertos en el router y da la dirección con candado que pide el iPhone.
+
+## 1. Copiar el panel a la Raspberry
+
+```bash
+git clone --depth 1 -b claude/cool-goodall-m54sc9 https://github.com/AlbertoVentura8/Multiagente.git
+```
+
+## 2. Instalarlo
+
+```bash
+Multiagente/trabajo/010-panel-de-vida/instalar.sh
+```
+
+Al terminar enseña **tu clave**. Guárdala en el gestor de contraseñas. Para verla otra vez:
+
+```bash
+cat ~/panel-de-vida/datos/clave
+```
+
+## 3. Llevarlo al iPhone
+
+Instala Tailscale en la Raspberry con las [instrucciones oficiales](https://tailscale.com/docs/install/linux) y en el iPhone desde la App Store, con la misma cuenta. Después, en la Raspberry:
+
+```bash
+sudo tailscale serve --bg 8420
+```
+
+La primera vez da un enlace para activar HTTPS en tu cuenta. Al acabar muestra una dirección que termina en `.ts.net`. Solo la ven tus aparatos.
+
+En el iPhone, abre esa dirección en Safari, escribe la clave y elige **Compartir**, **Añadir a pantalla de inicio**. En los ajustes de Tailscale del iPhone, activa la conexión automática (VPN On Demand) para que esté siempre conectado.
+
+No uses `tailscale funnel`: eso sí lo abriría a todo internet.
+
+## 4. Que el iPhone apunte solo
+
+En el panel, toca **Conexiones** y sigue **Qué tiene que hacer el iPhone**. Empieza por los dos primeros apartados y paga un café. Debe salir un aviso como «1,40 €, Cafetería. Hoy llevas 1,40 €».
+
+Para probar sin iPhone, desde la Raspberry:
+
+```bash
+curl -H "Clave: $(cat ~/panel-de-vida/datos/clave)" --data "0,01 € | Prueba" http://127.0.0.1:8420/diario
+```
+
+Eso apunta un céntimo de verdad. Para quitarlo, borra su línea en `~/panel-de-vida/datos/diario.txt` y reinicia con `sudo systemctl restart panel-de-vida`.
+
+## Qué ve y qué no
+
+| | Llega solo | Con qué |
+|---|---|---|
+| Pagos con el iPhone en tiendas | Sí, al momento | Automatización de Apple Pay |
+| Bizum, recibos y compras por internet | Solo si tu banco avisa con notificaciones y tienes iOS 27 | Automatización de notificaciones |
+| Agenda | Sí, cada 15 minutos | Dirección secreta del calendario |
+| Pasos y sueño | Sí, al abrir una app por la mañana | Automatización de Salud |
+| Lo que se escape de lo anterior | No: hay que traer un extracto de vez en cuando | Conexiones, Elegir archivos |
+
+Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y cuenta una sola vez.
+
+## Cuidados
+
+- **Copias.** Hay una diaria en `~/panel-de-vida/datos/copias`, pero está en la misma tarjeta SD. Descarga una de vez en cuando desde Conexiones y guárdala fuera.
+- **Quién puede leerlo.** Los archivos están sin cifrar. Quien tenga la Raspberry o la tarjeta en la mano puede leerlos.
+- **Actualizar.** `git pull` en la copia y otra vez `instalar.sh`. Los datos no se tocan.
+- **Ver si falla.** `journalctl -u panel-de-vida -n 30`
+- **Quitarlo.** `sudo systemctl disable --now panel-de-vida`, `sudo rm /etc/systemd/system/panel-de-vida.service` y `sudo tailscale serve reset`. Tus datos siguen en `~/panel-de-vida` hasta que borres esa carpeta.
+
+## Para quien toque el código
+
+`web/` es la misma página que se ve como artefacto en Claude. Con la Raspberry, el servidor le pone `data-casa="1"` y entonces lee y escribe en ella; sin ella, guarda en el navegador.
+
+- `web/motor.js`: extractos, categorías, gastos fijos, semanas y calendario.
+- `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
+- `web/demo.js`: datos inventados para el ejemplo.
+- `servidor.mjs`: recibe, guarda y sirve. Sin dependencias.
+
+```bash
+TZ=Europe/Madrid node --test pruebas/*.test.*js
+```
+
+`web/ical.js` es [ical.js](https://github.com/kewisch/ical.js) (MPL 2.0), `web/xlsx.js` es [SheetJS CE](https://sheetjs.com) (Apache 2.0) y las letras Bevan y Libre Franklin tienen licencia OFL (`web/letras/LICENCIA.txt`). El tiempo es de [Open-Meteo](https://open-meteo.com) (CC BY 4.0).

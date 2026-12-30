@@ -1,0 +1,58 @@
+import { test, before, after } from 'node:test';
+import A from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
+const RAIZ = path.resolve(import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname), '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-')); let p, base, CLAVE, fuera, pedidos = [];
+const hoy = () => { const d = new Date(), q = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())}`; };
+const arranca = () => new Promise((ok, no) => { p = spawn(process.execPath, [path.join(RAIZ, 'servidor.mjs')], { env: { ...process.env, PANEL_DATOS: dir, PANEL_PUERTO: '0', PANEL_PRUEBA: '1', PANEL_TIEMPO: `http://127.0.0.1:${fuera.address().port}` } }); p.stdout.on('data', d => { const m = String(d).match(/http:\S+/); if (m) { base = m[0]; ok(); } }); p.stderr.on('data', d => console.error(String(d))); p.on('exit', c => c && no(Error('salió ' + c))); });
+const para = () => new Promise(ok => { p.on('exit', ok); p.kill(); });
+const pide = (r, o = {}) => fetch(base + r, { ...o, headers: { ...(o.sin ? {} : { Clave: CLAVE }), ...o.headers } }), diario = (t, h) => pide('/diario', { method: 'POST', body: t, headers: h }).then(r => r.text()), pon = j => pide('/api/datos', { method: 'PUT', body: JSON.stringify(j) }), datos = () => pide('/api/datos').then(r => r.json());
+before(async () => {
+  fuera = http.createServer((q, r) => { pedidos.push(q.url); if (q.url.startsWith('/v1')) { const h = hoy(); return r.end(JSON.stringify({ daily: { time: [h], temperature_2m_max: [11.4], temperature_2m_min: [2.6], precipitation_sum: [3.2] } })); } if (q.url === '/mal.ics') { r.statusCode = 404; return r.end(); } const f = hoy().replaceAll('-', ''); r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:${f}T093000\r\nDTEND:${f}T103000\r\nSUMMARY:Reunión\r\nEND:VEVENT\r\nEND:VCALENDAR`); });
+  await new Promise(ok => fuera.listen(0, '127.0.0.1', ok)); await arranca(); CLAVE = fs.readFileSync(path.join(dir, 'clave'), 'utf8');
+});
+after(async () => { await para(); fuera.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+test('sin clave no se lee ni se escribe nada', async () => {
+  for (const [r, o] of [['/api/datos', {}], ['/resumen', {}], ['/api/clave', {}], ['/api/copia', {}], ['/diario', { method: 'POST', body: '3 € | x' }], ['/api/datos', { method: 'PUT', body: '{}' }]]) { A.equal((await pide(r, { ...o, sin: true })).status, 401, r); A.equal((await pide(r, { ...o, sin: true, headers: { Clave: 'mala' } })).status, 401, r); }
+  A.ok(CLAVE.length >= 16); A.equal(fs.statSync(path.join(dir, 'clave')).mode & 0o77, 0);
+});
+test('un pago entra y contesta al momento; repetir el diario no duplica', async () => {
+  const l = `${hoy()} 00:01 | 12,40 € | Mercadona`; A.match(await diario(l), /^12,40\s€, Mercadona\. Hoy llevas 12,40\s€\./); A.equal(await diario(l), 'Nada nuevo.');
+  A.match(await diario(`${l}\n${hoy()} 00:02 | 2 € | Café\n`), /^2\s€, Café\. Hoy llevas 14,40\s€\./); A.equal((await datos()).apuntes.length, 2);
+});
+test('entiende lo que mande Atajos: JSON, formulario y archivo', async () => {
+  A.match(await diario(JSON.stringify({ texto: `${hoy()} 00:03 | 3 € | A` }), { 'Content-Type': 'application/json' }), /^3\s€, A\./);
+  const f = new FormData(); f.append('archivo', new Blob([`${hoy()} 00:04 | 4 € | B\n`]), 'diario.txt'); A.match(await pide('/diario', { method: 'POST', body: f }).then(r => r.text()), /^4\s€, B\./);
+  A.match(await pide('/diario', { method: 'POST', body: new URLSearchParams({ texto: `${hoy()} 00:05 | 5 € | C` }) }).then(r => r.text()), /^5\s€, C\./);
+});
+test('lo guardado se vuelve a leer igual al reiniciar', async () => {
+  await diario([`${hoy()} 01:00 | Banco Has recibido un Bizum de 15,50 € de Luis Pérez`, `${hoy()} 01:01 | 54,60 € | Abono Transportes`, `${hoy()} 01:02 | Sueño 23:40-07:10 · Pasos 8.312`, `${hoy()} 01:03 | Llego a Trabajo`, `${hoy()} 01:04 | Banco Compra de 9 € en Casa en Ruinas`, `${hoy()} 01:05 | Sueño 7,25`].join('\n'));
+  const a = (await datos()).apuntes; await para(); await arranca(); A.deepEqual((await datos()).apuntes, a); A.equal(await diario(fs.readFileSync(path.join(dir, 'diario.txt'), 'utf8')), 'Nada nuevo.');
+});
+test('no guarda claves; lo que no entiende lo enseña', async () => {
+  await diario('Tu código es 482910\nCosa rara'); const d = await datos(); A.deepEqual(d.dudas, ['Cosa rara']); for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) A.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('482910'), f);
+  await pon({ sinDudas: true }); A.deepEqual((await datos()).dudas, []);
+});
+test('guarda extracto y reglas, y rechaza lo que no lo es', async () => {
+  A.equal((await pon({ movs: [{ f: '2026-01-02', i: -5, c: 'X', d: '', raro: 1 }], reglas: { x: 'ocio', y: 'inventada' } })).status, 200); const d = await datos(); A.deepEqual(d.movs, [{ f: '2026-01-02', i: -5, c: 'X', d: '' }]); A.deepEqual(d.reglas, { x: 'ocio' });
+  for (const j of [{ movs: [{ f: 'ayer', i: 1, c: '' }] }, { movs: 3 }, { ciudad: 'Narnia' }, { masCalendario: 'hola' }]) A.equal((await pon(j)).status, 400, JSON.stringify(j)); A.equal((await pide('/api/datos', { method: 'PUT', body: 'x' })).status, 400); A.equal((await datos()).movs.length, 1);
+});
+test('trae calendario y tiempo; si algo falla se queda lo último bueno', async () => {
+  const b = `http://127.0.0.1:${fuera.address().port}`; await pon({ masCalendario: `${b}/mio.ics?secreto=1`, ciudad: 'Madrid' }); let d = await datos(); A.equal(d.evs[0].t, 'Reunión'); A.equal(d.evs[0].ini, `${hoy()}T09:30`); A.deepEqual(d.tiempo[hoy()], { max: 11.4, min: 2.6, llu: 3.2 }); A.ok(!JSON.stringify(d.calendarios).includes('secreto'), 'la dirección secreta no sale');
+  A.match(await pide('/resumen').then(r => r.text()), /Lluvia, entre 3 y 11 grados\. Hoy tienes Reunión a las 09:30\./); A.ok(pedidos.some(x => x.includes('latitude=40.42')));
+  await pon({ masCalendario: `${b}/mal.ics` }); d = await datos(); A.equal(d.evs.length, 1); A.match(d.calendarios[1].error, /Cópiala otra vez/); await pon({ menosCalendario: 1 }); A.equal((await datos()).calendarios.length, 1);
+});
+test('entrar desde el móvil deja una galleta que no se puede leer ni usar desde otra web', async () => {
+  A.equal((await pide('/entrar', { method: 'POST', body: 'mala', sin: true })).status, 401); const r = await pide('/entrar', { method: 'POST', body: `${CLAVE}\n`, sin: true, headers: { 'X-Forwarded-Proto': 'https' } }), g = r.headers.get('set-cookie'); A.equal(r.status, 200); for (const x of ['HttpOnly', 'SameSite=Strict', 'Secure']) A.ok(g.includes(x)); A.ok(!g.includes(CLAVE));
+  const c = g.split(';')[0]; A.equal((await pide('/api/datos', { sin: true, headers: { Cookie: c } })).status, 200); A.equal((await pide('/api/datos', { sin: true, method: 'PUT', body: '{}', headers: { Cookie: c, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+});
+test('sirve la página y nada más', async () => {
+  const r = await pide('/', { sin: true }), t = await r.text(); A.equal(r.status, 200); A.match(t, /data-casa="1"/); A.match(t, /rel="manifest"/); A.match(r.headers.get('content-security-policy'), /script-src 'self'/); A.equal((await pide('/', { sin: true, headers: { 'If-None-Match': r.headers.get('etag') } })).status, 304);
+  for (const x of ['/../servidor.mjs', '/%2e%2e/datos/clave', '/..%2fdatos%2fclave', '/%2e%2e%2fservidor.mjs', '/datos/clave', '/clave', '/motor', '/%00.js', '/%E0%A4%A']) { const q = await new Promise(ok => { const u = new URL(base); http.get({ host: u.hostname, port: u.port, path: x }, y => { let b = ''; y.on('data', d => b += d); y.on('end', () => ok([y.statusCode, b])); }); }); A.ok(q[0] >= 400 && !q[1].includes(CLAVE), `${x} ${q[0]}`); }
+  A.equal((await pide('/motor.js', { sin: true })).status, 200); A.equal((await pide('/', { sin: true, method: 'DELETE' })).status, 405);
+});
+test('muchas claves malas seguidas frenan, pero el móvil que ya entró sigue', async () => {
+  const c = (await pide('/entrar', { method: 'POST', body: CLAVE, sin: true })).headers.get('set-cookie').split(';')[0]; for (let i = 0; i < 25; i++) await pide('/api/datos', { sin: true, headers: { Clave: 'x' + i } });
+  A.equal((await pide('/api/datos')).status, 401); A.equal((await pide('/api/datos', { sin: true, headers: { Cookie: c } })).status, 200);
+});

@@ -1,0 +1,198 @@
+/* Todo lo que lee y calcula. No toca la pantalla ni la red. */
+(raiz => {
+  const plano = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const p2 = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  const dia = f => { const [a, m, d] = f.split('-').map(Number); return new Date(a, m - 1, d, 12); };
+  const mas = (f, n) => { const d = dia(f); d.setDate(d.getDate() + n); return iso(d); };
+  const entre = (a, b) => Math.round((dia(b) - dia(a)) / 864e5);
+  const lunes = f => mas(f, -((dia(f).getDay() + 6) % 7));
+  const mediana = l => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+  const suma = l => Math.round(l.reduce((a, b) => a + b, 0) * 100) / 100;
+
+  /* ── Leer números y fechas como los escriben los bancos ── */
+  const numero = v => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    let s = String(v ?? '').replace(/[\s\u00a0€]|eur/gi, '').replace(/[−–]/g, '-');
+    if (!s || !/^[-+(]?[\d.,']+[-)]?$/.test(s) || !/\d/.test(s)) return null;
+    const neg = /^[-(]|-$/.test(s); s = s.replace(/[-+()']/g, '');
+    const c = s.lastIndexOf(','), p = s.lastIndexOf('.');
+    if (c >= 0 && p >= 0) s = c > p ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (c >= 0) s = /^\d{1,3}(,\d{3}){2,}$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = Number(s); return Number.isFinite(n) ? (neg ? -n : n) : null;
+  };
+  const fecha = v => {
+    let a, m, d;
+    if (typeof v === 'number') {
+      if (v < 30000 || v > 80000) return null;
+      const u = new Date(Math.round((Math.floor(v) - 25569) * 864e5)); [a, m, d] = [u.getUTCFullYear(), u.getUTCMonth() + 1, u.getUTCDate()];
+    } else {
+      const s = String(v ?? '').trim(); let r;
+      if ((r = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [a, m, d] = [+r[1], +r[2], +r[3]];
+      else if ((r = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/))) [d, m, a] = [+r[1], +r[2], +r[3]];
+      else return null;
+      if (a < 100) a += 2000;
+    }
+    const x = new Date(a, m - 1, d, 12);
+    return x.getMonth() === m - 1 && x.getDate() === d && a > 1990 && a < 2100 ? iso(x) : null;
+  };
+
+  const decodificar = b => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); } };
+  const csv = t => {
+    t = t.replace(/^\ufeff/, '');
+    const cab = t.split(/\r?\n/).slice(0, 40), sep = [';', '\t', ','].map(s => [s, cab.filter(l => l.split(s).length > 2).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const filas = []; let f = [], c = '', q = false;
+    for (let i = 0; i < t.length; i++) {
+      const x = t[i];
+      if (q) { if (x === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; }
+      else if (x === '"' && !c) q = true;
+      else if (x === sep) { f.push(c); c = ''; }
+      else if (x === '\n' || x === '\r') { if (x === '\r' && t[i + 1] === '\n') i++; f.push(c); filas.push(f); f = []; c = ''; }
+      else c += x;
+    }
+    if (c || f.length) { f.push(c); filas.push(f); }
+    return filas;
+  };
+
+  /* ── Encontrar las columnas ── */
+  const columnas = fila => {
+    const h = Array.from(fila, plano), uno = r => h.findIndex(x => r.test(x)), todas = r => h.map((x, i) => r.test(x) ? i : -1).filter(i => i >= 0);
+    let f = uno(/^(f\.?|fecha).*oper/); if (f < 0) f = uno(/^(f\.|fecha)|\bdate\b/);
+    const importe = uno(/importe|cantidad|\bamount\b/), cargo = uno(/^(cargos?|debe|gastos?|adeudos?)\b/), abono = uno(/^(abonos?|haber|ingresos?)\b/);
+    const texto = todas(/concepto|descripcion|description|comercio|beneficiario|movimiento|detalle|observaciones|mas datos|comentario/).filter(i => i !== f && i !== importe).slice(0, 4);
+    return f >= 0 && texto.length && (importe >= 0 || cargo >= 0) ? { f, texto, importe, cargo, abono } : null;
+  };
+  const movimientos = filas => {
+    let col, i = 0;
+    for (; i < Math.min(filas.length, 60) && !col; i++) col = columnas(filas[i] || []);
+    if (!col) return null;
+    const movs = []; let saltadas = 0;
+    for (const r of filas.slice(i)) {
+      if (!r || !r.some(x => String(x ?? '').trim())) continue;
+      const f = fecha(r[col.f]);
+      let n = col.importe >= 0 ? numero(r[col.importe]) : null;
+      if (col.importe < 0) { const g = numero(r[col.cargo]), a = col.abono >= 0 ? numero(r[col.abono]) : null; n = g ? -Math.abs(g) : a ? Math.abs(a) : null; }
+      if (!f || !n) { saltadas++; continue; }
+      const t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))];
+      movs.push({ f, i: Math.round(n * 100) / 100, c: (t[0] || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140) });
+    }
+    return { movs, saltadas };
+  };
+
+  /* Mismo extracto dos veces: no duplica. Dos cafés iguales el mismo día: se quedan los dos. */
+  const unir = (viejos, nuevos) => {
+    const k = m => `${m.f}|${m.i}|${plano(m.c)}`, hay = new Map(), sale = [...viejos];
+    for (const m of viejos) hay.set(k(m), (hay.get(k(m)) || 0) + 1);
+    for (const m of nuevos) { const x = k(m), n = hay.get(x) || 0; if (n) hay.set(x, n - 1); else sale.push(m); }
+    return sale.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0);
+  };
+
+  /* ── A qué se va el dinero ── */
+  const CATS = { super: 'Supermercado', fuera: 'Comer fuera', transporte: 'Transporte', compras: 'Compras', ocio: 'Ocio', salud: 'Salud', casa: 'Casa y recibos', subs: 'Suscripciones', bizum: 'Bizum y transferencias', efectivo: 'Efectivo', otros: 'Otros', nada: 'No contar' };
+  const REGLAS = [
+    ['nada', /traspaso|entre (mis )?cuentas|liquidacion.*tarjeta/],
+    ['subs', /netflix|spotify|\bhbo|disney|dazn|filmin|icloud|apple\.com|google (one|play|storage)|youtube|openai|chatgpt|claude\.ai|anthropic|prime video|amazon prime|audible|playstation|xbox|nintendo|patreon|dropbox|notion|adobe/],
+    ['fuera', /glovo|uber ?\*? ?eats|just ?eat|deliveroo|restaur|\bbar\b|cafe|cervec|pizz|burger|mcdonald|telepizza|kebab|sushi|taberna|asador|panader|pasteler|starbucks|100 montaditos|\bvips\b|goiko|heladeri|churreri/],
+    ['super', /mercadona|\blidl|carrefour|\baldi\b|consum\b|eroski|alcampo|ahorramas|gadis|froiz|\bdia\b|supermerc|hipercor|bonpreu|caprabo|mercado|fruteri|carniceri|\bbm\b|condis|\bspar\b/],
+    ['transporte', /renfe|ouigo|iryo|\buber\b|cabify|\bbolt\b|freenow|\btaxi|repsol|cepsa|moeve|\bbp\b|shell|galp|plenoil|ballenoil|gasolin|metro|\bemt\b|\btmb\b|autobus|\balsa\b|parking|aparcam|peaje|autopista|vueling|ryanair|iberia|blablacar/],
+    ['casa', /alquiler|hipoteca|comunidad (de )?prop|endesa|iberdrola|naturgy|holaluz|octopus|totalenergies|\bagua|canal de isabel|movistar|vodafone|orange|\bdigi\b|masmovil|pepephone|yoigo|\bo2\b|seguro|mapfre|\bibi\b/],
+    ['salud', /farmacia|clinica|dentist|dental|sanitas|adeslas|asisa|fisio|optica|hospital|gimnasio|\bgym|basic.?fit|mcfit/],
+    ['ocio', /cine|teatro|ticketmaster|entradas|\bsteam|fnac|booking|airbnb|hotel|museo|concierto|libreri|casa del libro/],
+    ['compras', /amazon|\bzara|\bikea|corte ingles|decathlon|primark|\bh&m|mango|leroy|aliexpress|shein|temu|vinted|media ?markt|pccomponentes|pull ?& ?bear|bershka/],
+    ['efectivo', /cajero|reintegro|efectivo|retirada/],
+    ['bizum', /bizum|transferencia|transf\b/],
+  ];
+  const limpio = c => String(c).replace(/^(compra( en| con tarjeta)?|pago (en|con tarjeta( en)?|movil en)|recibo( de)?|cargo( por)?|adeudo( de)?|tarjeta)\s*:?\s+/i, '')
+    .replace(/,?\s*(tarj(eta)?\.?\s*:?\s*[\d*x]+.*|n[ºo°]\s*recibo.*|ref\.?.*|mandato.*)$/i, '').replace(/[*#]?\s*\b\d{4,}\b.*/, '').replace(/[\s,.;:*-]+$/, '').trim() || String(c);
+  /* «MERCADONA» se lee peor que «Mercadona»: los bancos gritan. */
+  const nombre = c => { const t = limpio(c); return /[a-záéíóúñ]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s.&/(-])([a-záéíóúñ])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|El|Los|Y|En) (?=\S)/g, x => x.toLowerCase()); };
+  const clave = m => plano(limpio(m.c)).replace(/\d+/g, '').replace(/[^a-z&.ñ ]/g, ' ').replace(/\s+/g, ' ').trim() || plano(m.c);
+  const categoria = (m, reglas = {}) => {
+    const k = clave(m); if (Object.hasOwn(reglas, k)) return reglas[k];
+    for (const t of [plano(m.c), plano(m.d)]) if (t) for (const [c, r] of REGLAS) if (r.test(t)) return c;
+    return 'otros';
+  };
+
+  /* Cargos que vuelven cada mes: tres o más, separados entre 26 y 35 días y siempre hacia el mismo día del mes.
+     Lo del día separa un recibo de una peluquería a la que se va cada cinco semanas. */
+  const mesSiguiente = f => { const d = dia(f), n = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(n, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return iso(d); };
+  const fijos = lista => {
+    const g = new Map(), sale = [];
+    for (const m of lista) if (m.i < 0 && m.cat !== 'nada') g.set(m.k, [...(g.get(m.k) || []), m]);
+    for (const [k, l] of g) {
+      let n = l.length - 1; while (n > 0 && (d => d >= 26 && d <= 35)(entre(l[n - 1].f, l[n].f))) n--;
+      const s = l.slice(n); if (s.length < 3) continue;
+      const dm = s.map(m => +m.f.slice(8)), ref = dm.at(-1); if (dm.some(d => { const x = Math.abs(d - ref); return Math.min(x, 30.4 - x) > 5; })) continue;
+      const v = s.map(m => -m.i); if (Math.max(...v) > 2 * Math.min(...v)) continue;
+      const u = s.at(-1); sale.push({ k, nombre: nombre(u.c), importe: -u.i, antes: -s.at(-2).i, ultimo: u.f, proximo: mesSiguiente(u.f), cat: u.cat, desde: s[0].f });
+    }
+    return sale.sort((a, b) => b.importe - a.importe);
+  };
+
+  const preparar = (movs, reglas) => {
+    const l = movs.map((m, n) => ({ ...m, n, k: clave(m), cat: categoria(m, reglas) })), fs = fijos(l), kf = new Map(fs.map(x => [x.k, x]));
+    for (const m of l) m.fijo = m.i < 0 && (m.cat === 'casa' || m.cat === 'subs' || (kf.has(m.k) && m.f >= kf.get(m.k).desde));
+    return { l, fijos: fs, desde: l[0]?.f, hasta: l.at(-1)?.f };
+  };
+  const porCat = l => { const r = {}; for (const m of l) r[m.cat] = (r[m.cat] || 0) - m.i; for (const k in r) r[k] = Math.round(r[k] * 100) / 100; return r; };
+
+  const completa = (p, lun, hoy) => { const dom = mas(lun, 6); return !!p.hasta && (p.hasta >= dom || (hoy > dom && p.hasta >= mas(dom, -2))); };
+  const semana = (p, lun, hoy) => {
+    const dom = mas(lun, 6), de = (a, b) => p.l.filter(m => m.f >= a && m.f <= b && m.cat !== 'nada');
+    const todo = p.l.filter(m => m.f >= lun && m.f <= dom), cuenta = todo.filter(m => m.cat !== 'nada'), dd = cuenta.filter(m => m.i < 0 && !m.fijo);
+    const previas = [];
+    for (let i = 1; i <= 8; i++) { const a = mas(lun, -7 * i); if (!p.desde || a < p.desde) break; previas.push(de(a, mas(a, 6)).filter(m => m.i < 0 && !m.fijo)); }
+    const gasto = -suma(dd.map(m => m.i)) || 0, hay = previas.length >= 3, cats = porCat(dd), pc = previas.map(porCat);
+    const normal = hay ? mediana(previas.map(l => -suma(l.map(m => m.i)))) : null, filas = [];
+    for (const c of new Set([...Object.keys(cats), ...pc.flatMap(Object.keys)])) { const n = hay ? mediana(pc.map(x => x[c] || 0)) : null; if (cats[c] || n) filas.push({ c, hoy: cats[c] || 0, normal: n }); }
+    return { lun, dom, todo, gasto, normal, semanas: previas.length, cats: filas.sort((a, b) => b.hoy - a.hoy), fijo: -suma(cuenta.filter(m => m.i < 0 && m.fijo).map(m => m.i)) || 0, ingresos: suma(cuenta.filter(m => m.i > 0).map(m => m.i)),
+      dias: Array.from({ length: 7 }, (_, i) => { const f = mas(lun, i); return { f, v: -suma(dd.filter(m => m.f === f).map(m => m.i)) || 0 }; }), completa: completa(p, lun, hoy) };
+  };
+
+  const eur = (n, d = 0) => { const [e, c] = Math.abs(n).toFixed(d).split('.'); return `${n < 0 && +n.toFixed(d) ? '−' : ''}${e.replace(/\B(?=(\d{3})+$)/g, '.')}${c ? ',' + c : ''}\u00a0€`; };
+  const nom = c => CATS[c].toLowerCase().replace('bizum', 'Bizum');
+  const titular = s => {
+    if (s.normal === null) return `${eur(s.gasto)} en el día a día`;
+    const d = s.gasto - s.normal;
+    if (Math.abs(d) < Math.max(10, s.normal * .1)) return `Semana normal: ${eur(s.gasto)}`;
+    const e = s.cats.map(x => ({ c: x.c, d: x.hoy - x.normal })).sort((a, b) => d > 0 ? b.d - a.d : a.d - b.d)[0];
+    return `${eur(Math.abs(d))} ${d > 0 ? 'más' : 'menos'} de lo normal${e && e.d * Math.sign(d) >= Math.abs(d) * .4 ? `, sobre todo en ${nom(e.c)}` : ''}`;
+  };
+  const avisos = (p, s) => {
+    const r = [], g = new Map();
+    for (const m of s.todo) if (m.i <= -5 && !['nada', 'transporte', 'bizum', 'efectivo'].includes(m.cat)) { const k = `${m.f}|${m.i}|${m.k}`; g.set(k, [...(g.get(k) || []), m]); }
+    for (const l of g.values()) if (l.length > 1) r.push({ peso: 100, t: `${l.length} cargos iguales de ${nombre(l[0].c)}`, s: `${eur(-l[0].i, 2)} cada uno, el mismo día. Mira si te han cobrado de más.` });
+    for (const f of p.fijos) if (f.ultimo >= s.lun && f.ultimo <= s.dom && f.importe - f.antes > Math.max(.3, f.antes * .02)) r.push({ peso: 90, t: `${f.nombre} ha subido`, s: `De ${eur(f.antes, 2)} a ${eur(f.importe, 2)}. Son ${eur((f.importe - f.antes) * 12)} más al año.` });
+    if (p.desde && entre(p.desde, s.lun) >= 60) for (const m of s.todo) if (m.cat === 'subs' && m.i < 0 && p.l.find(x => x.k === m.k) === m) r.push({ peso: 80, t: `Suscripción nueva: ${nombre(m.c)}`, s: `${eur(-m.i, 2)}. Es la primera vez que aparece.` });
+    if (s.normal !== null) for (const c of s.cats) { const d = c.hoy - c.normal; if (d > 15 && d > c.normal * .3) r.push({ peso: Math.min(79, d), t: `${CATS[c.c]}: ${eur(c.hoy)}`, s: c.normal >= 1 ? `Lo normal son ${eur(c.normal)} a la semana.` : 'La mayoría de las semanas no gastas nada en esto.' }); }
+    return r.sort((a, b) => b.peso - a.peso).slice(0, 5);
+  };
+
+  /* ── Calendario ── */
+  const local = d => `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const eventos = (texto, ICAL, hoy) => {
+    const raizC = new ICAL.Component(ICAL.parse(texto)), a = mas(hoy, -400), b = mas(hoy, 180), sale = [], excep = [];
+    for (const z of raizC.getAllSubcomponents('vtimezone')) { const t = new ICAL.Timezone(z); if (!ICAL.TimezoneService.has(t.tzid)) ICAL.TimezoneService.register(t.tzid, t); }
+    const mete = (t, i, f) => { const todoDia = i.isDate, ini = todoDia ? i.toString().slice(0, 10) : local(i.toJSDate()), fin = todoDia ? f.toString().slice(0, 10) : local(f.toJSDate()); if (ini.slice(0, 10) <= b && fin.slice(0, 10) >= a) sale.push({ t: String(t || 'Sin título').slice(0, 120), ini, fin, dia: todoDia }); };
+    const vivos = raizC.getAllSubcomponents('vevent').filter(c => c.getFirstPropertyValue('dtstart') && c.getFirstPropertyValue('status') !== 'CANCELLED').map(c => new ICAL.Event(c));
+    const base = new Map(vivos.filter(e => !e.isRecurrenceException()).map(e => [e.uid, e]));
+    for (const e of vivos) if (e.isRecurrenceException()) { if (base.has(e.uid)) base.get(e.uid).relateException(e); else excep.push(e); }
+    for (const e of [...base.values(), ...excep]) {
+      if (!e.isRecurring()) { mete(e.summary, e.startDate, e.endDate); continue; }
+      const it = e.iterator(); let n, v = 0;
+      while ((n = it.next()) && v++ < 20000) { if (iso(n.toJSDate()) > b) break; const o = e.getOccurrenceDetails(n); mete(o.item.summary, o.startDate, o.endDate); }
+    }
+    return sale.sort((x, y) => x.ini < y.ini ? -1 : 1);
+  };
+  const enDia = (evs, f) => evs.filter(e => e.dia ? e.ini <= f && (e.fin > f || e.ini === f) : e.ini.slice(0, 10) <= f && e.fin > `${f}T00:00`);
+  const horas = (evs, f) => {
+    const min = (t, tope) => t.slice(0, 10) === f ? +t.slice(11, 13) * 60 + +t.slice(14, 16) : tope;
+    const l = enDia(evs, f).filter(e => !e.dia).map(e => [min(e.ini, 0), min(e.fin, 1440)]).sort((a, b) => a[0] - b[0]); let t = 0, h = 0;
+    for (const [a, b] of l) if (b > h) { t += b - Math.max(a, h); h = b; }
+    return t / 60;
+  };
+  const tardeLibre = (evs, f) => !enDia(evs, f).some(e => !e.dia && e.fin > `${f}T19:00` && e.ini < `${f}T23:00`);
+
+  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, CATS, limpio, nombre, clave, categoria, fijos, preparar, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
+})(globalThis);

@@ -1,0 +1,227 @@
+/* Lo que convierte apuntes sueltos en un día, un mes, un año y unos patrones. Sin pantalla y sin red. */
+(raiz => {
+  const M = raiz.Motor, { plano, iso, dia, mas, entre, numero, mediana } = M;
+  const red = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d, media = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0;
+  const cuantil = (l, q) => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), p = (o.length - 1) * q, i = Math.floor(p); return o[i] + ((o[i + 1] ?? o[i]) - o[i]) * (p - i); };
+  const p2 = n => String(n).padStart(2, '0'), min = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), hm = m => `${p2(Math.floor(m / 60) % 24)}:${p2(Math.round(m) % 60)}`;
+
+  /* ── El diario: una línea por cosa que pasa, escrita por el iPhone ── */
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const HORA = String.raw`(?:[,T\s]*(?:a las|a la|,)?\s*(\d{1,2})[:.](\d{2})(?::\d{2})?)?`;
+  const sello = t => {
+    let r, f, h;
+    if ((r = t.match(new RegExp(`^\\s*(\\d{4})-(\\d{1,2})-(\\d{1,2})${HORA}(?:[+-]\\d\\d:?\\d\\d|Z)?`)))) [f, h] = [[r[1], r[2], r[3]], r];
+    else if ((r = t.match(new RegExp(`^\\s*(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4}|\\d{2})${HORA}`)))) [f, h] = [[r[3], r[2], r[1]], r];
+    else if ((r = t.match(new RegExp(`^\\s*(\\d{1,2})(?: de)? ([a-zñ]{3,10})\\.?(?: de)? (\\d{4})${HORA}`, 'i')))) { const m = MESES.indexOf(plano(r[2]).slice(0, 3)) + 1; if (!m) return null; [f, h] = [[r[3], m, r[1]], r]; }
+    else return null;
+    const ff = M.fecha(`${+f[0] < 100 ? 2000 + +f[0] : f[0]}-${f[1]}-${f[2]}`); if (!ff) return null;
+    return { f: ff, h: h[4] && +h[4] < 24 && +h[5] < 60 ? `${p2(+h[4])}:${h[5]}` : '', resto: t.slice(r[0].length).replace(/^\s*[|·;,–-]\s*/, '') };
+  };
+  const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`, DIN = new RegExp(String.raw`([-−]\s?)?(?:€\s?(${NUM})|(${NUM})\s?(?:€|euros?\b|eur\b))`, 'gi');
+  const CALLA = /c[oó]digo|\bclave|contrase|\bpin\b|\botp\b|token/i, FALLO = /rechazad|denegad|cancelad|anulad|no se ha podido|no autorizad|fallid|insuficiente/i;
+  const ENTRA = /has recibido|recibido|te ha(n)? (enviado|hecho|pagado|devuelto)|ingreso|abono|devoluci|reembols|n[oó]mina/i;
+  const SUYO = new RegExp(String.raw`^(?:banco\s+)?(?:has recibido\s+)?[-−]?\s?(?:€\s?)?(?:${NUM})\s?(?:€|euros?|eur)?\s*[|·]`, 'i');
+  const titulo = s => s.replace(/\s+/g, ' ').replace(/^[\s·|:,.;–-]+|[\s·|:,.;–-]+$/g, '').slice(0, 80);
+  const comercio = (t, a, b) => {
+    const tras = t.slice(b), ante = t.slice(0, a); let r; if (/^\s*[|·]/.test(tras)) return titulo(tras);
+    if ((r = t.match(/bizum\s+(?:de\s+[\d.,]+\s*(?:€|eur\w*)\s+)?(?:a|de|para)\s+(?!\d)([^.,;|·]+)/i))) return titulo(`Bizum ${r[1].replace(/\s+(por|con|de)\s+.*/i, '')}`);
+    if ((r = tras.match(/^\s*(?:en|a|de|para)\s+(.+)/i) || t.match(/\ben\s+(?!tu\b|la\b|el\b)([^\d].*)/i) || t.match(/recibo\s+(?:de\s+)?([^\d].*)/i))) return titulo(r[1].replace(/\s+(con (tu|la|el)|desde|el d[ií]a|el \d+|a las|por (un )?importe|por valor|por \d+|mediante|tarjeta|saldo|disponible)\b.*/i, '').replace(/[.;|·].*/, ''));
+    const libre = titulo(tras.replace(/^\s*(eur\w*|€)/i, '')) || titulo(ante.replace(/(compra|pago|cargo|importe|de|por|un|una)\s*$/gi, ''));
+    return libre.split(/\s[|·]\s|\bsaldo\b/i)[0].trim();
+  };
+  /* Devuelve un apunte, o null si no se entiende. Los avisos con claves no se guardan nunca. */
+  const linea = (texto, cuando = {}) => {
+    let t = String(texto ?? '').replace(/[\u00a0\u202f]/g, ' ').trim(); if (!t) return null;
+    const s = sello(t), f = s?.f || cuando.f, h = s?.h || cuando.h || ''; if (s) t = s.resto; if (!f || !t) return null;
+    const suyo = SUYO.test(t); if (!suyo && CALLA.test(t)) return null; /* «12,40 € | Pin y Pon» es una tienda, no un PIN */
+    let r; const p = plano(t);
+    if ((r = p.match(/^(llego|he llegado|llegada|entro|entrada)\s+(?:a|al|en)\s+(?:la |el )?(.+)/)) || (r = p.match(/^(salgo|he salido|salida|me voy)\s+(?:de|del)\s+(?:la |el )?(.+)/))) { const n = t.slice(-r[2].length).trim(); return h ? { k: 'sitio', f, h, va: /^(llego|he ll|llegada|entr)/.test(r[1]), s: n[0].toUpperCase() + n.slice(1, 40) } : null; }
+    const banco = /^banco\b[\s:|·-]*/i.test(t); if (banco) t = t.replace(/^banco\b[\s:|·-]*/i, '');
+    DIN.lastIndex = 0; let d; while ((d = DIN.exec(t))) if (!/(saldo|disponible|l[ií]mite)[^.€]{0,25}$/i.test(t.slice(0, d.index))) break;
+    if (!d) {
+      const v = {}; let x;
+      if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
+      else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d+(?:[.,]\d+)?)\s*(?:h(?:oras?)?\s*(?:y\s*)?(\d{1,2})?)?/))) { const n = numero(x[1]) + (x[2] ? +x[2] / 60 : 0); v.sue = red(n > 24 ? n / 60 : n); }
+      if ((x = p.match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
+      if ((x = p.match(/(?:pulso|latidos)[^\d]{0,4}(\d{2,3})/))) v.pul = +x[1];
+      if ((x = p.match(/(?:entreno|ejercicio)[^\d]{0,4}(\d{1,3})/))) v.ent = +x[1];
+      if (v.sue > 16 || v.sue <= 0) delete v.sue; if (!(v.pas >= 0 && v.pas < 120000)) delete v.pas;
+      if (Object.keys(v).length) return { k: 'salud', f, h, ...v };
+      if ((d = t.match(new RegExp(`^([-−]\\s?)?(${NUM})[\\s·|:,;-]+(?=\\D)(.+)`))) && !/^\s*(h|min|km|kg|%|º)/i.test(d[3])) { const n = numero(d[2]); return n > 0 && n < 100000 ? { k: 'pago', f, h, i: -n, c: titulo(d[3]) || 'Pago', ...(banco && { banco }) } : null; }
+      return null;
+    }
+    if (!suyo && FALLO.test(t)) return null;
+    const n = numero(d[2] || d[3]); if (!(n > 0 && n < 100000)) return null;
+    return { k: 'pago', f, h, i: ENTRA.test(t.slice(0, d.index)) || /^\s*(recibid|devuelt|de devoluci)/i.test(t.slice(d.index + d[0].length)) ? n : -n, c: comercio(t, d.index, d.index + d[0].length) || 'Pago', ...(banco && { banco }) };
+  };
+  const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
+  const diario = (texto, cuando) => { const sale = [], mal = []; for (const l of String(texto).split(/\r?\n/)) { if (!l.trim()) continue; const a = linea(l, cuando); if (a) sale.push(a); else mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
+
+  /* ── Pagos al momento y extracto: el mismo gasto no cuenta dos veces ── */
+  const conciliar = (movs, apuntes) => {
+    let vivos = apuntes.filter(a => a.k === 'pago');
+    const sinBanco = vivos.filter(a => !a.banco), usados = new Set();
+    vivos = vivos.filter(a => { if (!a.banco || !a.h) return true; const x = sinBanco.find(b => !usados.has(b) && b.i === a.i && b.f === a.f && b.h && Math.abs(min(b.h) - min(a.h)) <= 15); if (x) usados.add(x); return !x; });
+    const l = movs.map(m => ({ ...m })), por = new Map(), hasta = movs.at(-1)?.f || '', desde = movs[0]?.f || '';
+    for (const m of l) { const k = Math.abs(m.i).toFixed(2) + (m.i < 0); por.set(k, [...(por.get(k) || []), m]); }
+    let casados = 0, sueltos = 0;
+    for (const a of vivos) {
+      const c = (por.get(Math.abs(a.i).toFixed(2) + (a.i < 0)) || []).filter(m => !m.vivo && entre(a.f, m.f) >= -1 && entre(a.f, m.f) <= 5).sort((x, y) => Math.abs(entre(a.f, x.f)) - Math.abs(entre(a.f, y.f)))[0];
+      if (c) { c.vivo = true; c.h = a.h; c.f = a.f; c.banco = c.c; casados++; }
+      else { if (desde && a.f >= desde && a.f <= mas(hasta, -5)) sueltos++; l.push({ f: a.f, h: a.h, i: a.i, c: a.c, d: '', vivo: true, solo: true }); }
+    }
+    return { l: l.sort((a, b) => a.f + (a.h || '') < b.f + (b.h || '') ? -1 : 1), hastaBanco: hasta, casados, sueltos, vivos: vivos.length };
+  };
+  /* Qué parte de lo que gastas en el día a día ve el iPhone, medido donde hay las dos fuentes. */
+  const cobertura = (P, apuntes, hastaBanco) => {
+    const v = apuntes.filter(a => a.k === 'pago'); if (!v.length || !hastaBanco) return null;
+    const d = P.l.filter(m => m.f >= v[0].f && m.f <= mas(hastaBanco, -3) && m.i < 0 && !m.fijo && m.cat !== 'nada'), t = d.reduce((a, m) => a - m.i, 0);
+    return d.length >= 15 && t ? Math.round(d.filter(m => m.vivo).reduce((a, m) => a - m.i, 0) / t * 100) : null;
+  };
+
+  /* ── Un día ── */
+  const salud = (apuntes, f) => { const r = {}; for (const a of apuntes) if (a.k === 'salud' && a.f === f) for (const k of ['sue', 'pas', 'pul', 'ent', 'de', 'a']) if (a[k] !== undefined) { r[k] = a[k]; if (k === 'sue') r.visto = a.h; } return r; };
+  const estancias = (apuntes, f, ahora) => {
+    const sale = [], ab = new Map();
+    for (const a of apuntes) if (a.k === 'sitio' && a.f === f) { if (a.va) ab.set(a.s, a.h); else if (ab.has(a.s)) { sale.push({ s: a.s, a: min(ab.get(a.s)), b: min(a.h) }); ab.delete(a.s); } }
+    if (ahora) for (const [s, h] of ab) if (min(ahora) > min(h)) sale.push({ s, a: min(h), b: min(ahora), abierta: true });
+    return sale.filter(x => x.b > x.a);
+  };
+  const citas = (evs, f) => M.enDia(evs, f).filter(e => !e.dia).map(e => ({ t: e.t, a: e.ini.slice(0, 10) === f ? min(e.ini.slice(11)) : 0, b: e.fin.slice(0, 10) === f ? min(e.fin.slice(11)) : 1440 })).filter(e => e.b > e.a);
+  const unDia = (P, apuntes, evs, f, ahora) => {
+    const s = salud(apuntes, f), pagos = P.l.filter(m => m.f === f && m.cat !== 'nada');
+    let sueno = null; if (s.de) { const a = min(s.de), b = min(s.a); sueno = { a: a > b ? 0 : a, b }; } else if (s.sue && s.visto && min(s.visto) < 780) sueno = { a: Math.max(0, min(s.visto) - s.sue * 60), b: min(s.visto), aprox: true };
+    return { f, ...s, sueno, sitios: estancias(apuntes, f, ahora), citas: citas(evs, f), todoDia: M.enDia(evs, f).filter(e => e.dia).map(e => e.t), pagos, gasto: red(-pagos.filter(m => m.i < 0 && !m.fijo).reduce((a, m) => a + m.i, 0)) || 0, fijo: red(-pagos.filter(m => m.i < 0 && m.fijo).reduce((a, m) => a + m.i, 0)) || 0 };
+  };
+
+  /* ── El mes: ritmo frente a los meses anteriores y a cuánto apunta ── */
+  const finMes = f => new Date(+f.slice(0, 4), +f.slice(5, 7), 0).getDate(), mesMenos = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 - n, 1, 12); return iso(d).slice(0, 7); };
+  const acumula = (l, m) => { const n = finMes(m + '-01'), v = Array(n).fill(0); for (const x of l) if (x.f.startsWith(m) && x.i < 0 && !x.fijo && x.cat !== 'nada') v[+x.f.slice(8) - 1] -= x.i; let a = 0; return v.map(x => red(a += x)); };
+  const ritmo = (P, hoy) => {
+    const m = hoy.slice(0, 7), d = +hoy.slice(8), n = finMes(hoy), va = acumula(P.l, m).slice(0, d), ant = [];
+    for (let i = 1; i <= 12; i++) { const x = mesMenos(m, i); if (!P.desde || P.desde > x + '-04') break; ant.push(acumula(P.l, x)); }
+    const en = (a, i) => a[Math.min(i, a.length) - 1], llevo = va[d - 1] || 0;
+    if (ant.length < 3) return { m, d, n, va, llevo, meses: ant.length, banda: null };
+    const banda = Array.from({ length: n }, (_, i) => { const l = ant.map(a => i + 1 === n ? a.at(-1) : en(a, i + 1)); return { lo: cuantil(l, .2), md: mediana(l), hi: cuantil(l, .8) }; });
+    const queda = ant.map(a => a.at(-1) - en(a, d));
+    return { m, d, n, va, llevo, meses: ant.length, banda, normal: banda[d - 1].md, dif: red(llevo - banda[d - 1].md), cierre: d >= n ? null : [red(llevo + cuantil(queda, .2)), red(llevo + cuantil(queda, .8))] };
+  };
+
+  /* ── Una fila por día, para comparar unas cosas con otras ── */
+  const tabla = (P, apuntes, evs, hoy, tiempo = {}, tope = 550) => {
+    const cS = new Map(), pagos = new Map(), t = [], conS = apuntes.filter(a => a.k === 'salud'), a0 = [P.desde, conS[0]?.f].filter(Boolean).sort()[0]; if (!a0) return [];
+    for (const a of conS) cS.set(a.f, { ...cS.get(a.f), ...a });
+    for (const m of P.l) if (m.cat !== 'nada') { const p = pagos.get(m.f) || { g: 0, fuera: 0, com: 0, fijo: 0, n: 0, entra: 0 }; if (m.i > 0) p.entra += m.i; else if (m.fijo) p.fijo -= m.i; else { p.g -= m.i; p.n++; if (m.cat === 'fuera') p.fuera -= m.i; if (m.cat === 'compras') p.com -= m.i; if (m.h && m.h > (p.ult || '')) p.ult = m.h; } pagos.set(m.f, p); }
+    const ev0 = evs[0]?.ini.slice(0, 10), ini = a0 > mas(hoy, -tope) ? a0 : mas(hoy, -tope);
+    for (let f = ini; f <= hoy; f = mas(f, 1)) {
+      const s = cS.get(f) || {}, p = pagos.get(f), hay = P.desde && f >= P.desde && f <= P.hasta, w = dia(f).getDay();
+      t.push({ f, w, finde: w === 0 || w === 6, sue: s.sue, pas: s.pas, g: hay ? p?.g || 0 : undefined, fuera: hay ? p?.fuera || 0 : undefined, com: hay ? p?.com || 0 : undefined, fijo: hay ? p?.fijo || 0 : undefined, entra: p?.entra || 0, n: p?.n || 0, ult: p?.ult, occ: ev0 && f >= ev0 ? M.horas(evs, f) : undefined, plan: ev0 && f >= ev0 ? !M.tardeLibre(evs, f) : undefined, llueve: tiempo[f] ? tiempo[f].llu >= 1 : undefined });
+    }
+    return t;
+  };
+
+  /* ── Patrones: ¿pasa de verdad o es casualidad? ──
+     Compara la media de dos grupos de días y baraja los días 2.000 veces, siempre lunes con lunes, martes con martes…,
+     para saber cada cuánto saldría una diferencia así por azar. Corrige por hacer varias preguntas a la vez (Benjamini-Hochberg). */
+  const azar = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const prueba = (filas, veces = 2000) => {
+    const g = [0, 1, 2, 3, 4, 5, 6].map(w => filas.filter(x => x.w === w)).filter(l => l.length), dif = q => { let a = 0, na = 0, b = 0, nb = 0; for (const l of g) for (let i = 0; i < l.length; i++) if (q ? q.get(l)[i] : l[i].si) { a += l[i].y; na++; } else { b += l[i].y; nb++; } return a / na - b / nb; };
+    /* A cada día se le resta lo normal de ese día de la semana, para no confundir «sábado» con «dormí poco». */
+    for (const l of g) { const m = media(l.map(x => x.y0)); for (const x of l) x.y = x.y0 - m; }
+    const real = dif(), rnd = azar(7), marcas = new Map(g.map(l => [l, l.map(x => x.si)])); let peor = 1;
+    for (let v = 0; v < veces; v++) { for (const m of marcas.values()) for (let i = m.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [m[i], m[j]] = [m[j], m[i]]; } if (Math.abs(dif(marcas)) >= Math.abs(real) - 1e-9) peor++; }
+    return { p: peor / (veces + 1), dif: real };
+  };
+  const eur0 = n => M.eur(n), horas = n => `${String(red(n, 1)).replace('.', ',')} h`, pasos = n => `${Math.round(n / 100) * 100}`.replace(/\B(?=(\d{3})+$)/g, '.') + ' pasos';
+  const PREGUNTAS = [
+    ['sue', 'g', 'bajo', .5, 'Gasto del día', eur0, x => `Duermes menos de ${horas(x)}`, 'Duermes más'],
+    ['sue', 'fuera', 'bajo', .5, 'Gasto en comer fuera', eur0, x => `Duermes menos de ${horas(x)}`, 'Duermes más'],
+    ['sue', 'pas', 'bajo', .5, 'Pasos del día', pasos, x => `Duermes menos de ${horas(x)}`, 'Duermes más'],
+    ['occ', 'g', 'alto', 1, 'Gasto del día', eur0, x => `Más de ${horas(x)} de agenda`, 'Día más libre'],
+    ['occ', 'pas', 'alto', 1, 'Pasos del día', pasos, x => `Más de ${horas(x)} de agenda`, 'Día más libre'],
+    ['plan', 'g', 'si', 0, 'Gasto del día', eur0, () => 'Con plan por la tarde', 'Sin plan'],
+    ['pas', 'g', 'alto', 1000, 'Gasto del día', eur0, x => `Más de ${pasos(x)}`, 'Andas menos'],
+    ['pas', 'sueD', 'alto', 1000, 'Sueño de esa noche', horas, x => `Más de ${pasos(x)}`, 'Andas menos'],
+    ['cobro', 'g', 'si', 0, 'Gasto del día', eur0, () => 'Los cinco días tras cobrar', 'El resto del mes'],
+    ['llueve', 'g', 'si', 0, 'Gasto del día', eur0, () => 'Llueve', 'No llueve'],
+    ['llueve', 'pas', 'si', 0, 'Pasos del día', pasos, () => 'Llueve', 'No llueve'],
+    ['tarde', 'sueD', 'si', 0, 'Sueño de esa noche', horas, () => 'Último pago después de las 22:00', 'Antes'],
+  ];
+  const patrones = t => {
+    const f = t.slice(0, -1).map((x, i) => ({ ...x, sueD: t[i + 1].sue, tarde: x.ult ? x.ult >= '22:00' : undefined })), cob = f.map(x => x.entra), gr = cuantil(cob.filter(Boolean), .75);
+    const dias = f.map((x, i) => gr >= 300 && cob[i] >= gr * .8 ? i : -1).filter(i => i >= 0); if (dias.length >= 3) f.forEach((x, i) => { if (x.g !== undefined && i >= dias[0]) x.cobro = dias.some(d => i - d >= 0 && i - d < 5); });
+    const r = [];
+    for (const [cx, cy, modo, paso, que, fmt, si, no] of PREGUNTAS) {
+      const l = f.filter(x => x[cx] !== undefined && x[cy] !== undefined).map(x => ({ f: x.f, w: x.w, x: x[cx], y0: x[cy] })); let c = 0;
+      if (l.length < 40) continue;
+      if (modo === 'si') for (const x of l) x.si = !!x.x; else { c = cuantil(l.map(x => x.x), modo === 'bajo' ? 1 / 3 : 2 / 3); c = Math.round(c / paso) * paso; for (const x of l) x.si = modo === 'bajo' ? x.x < c : x.x > c; }
+      const A = l.filter(x => x.si), B = l.filter(x => !x.si); if (A.length < 12 || B.length < 12) continue;
+      const q = prueba(l), ref = media(l.map(x => x.y0)), ma = media(A.map(x => x.y0)), mb = media(B.map(x => x.y0));
+      r.push({ id: `${cx}-${cy}`, cx, cy, que, fmt, si: si(c), no, a: A.map(x => x.y0), b: B.map(x => x.y0), ma, mb, p: q.p, dif: q.dif, grande: Math.abs(q.dif) >= ref * .1 && Math.sign(q.dif) === Math.sign(ma - mb), dias: l.length });
+    }
+    const o = [...r].sort((a, b) => a.p - b.p); let k = -1; o.forEach((x, i) => { if (x.p <= .05 * (i + 1) / o.length) k = i; }); o.forEach((x, i) => { x.ok = i <= k && x.grande; });
+    return o.sort((a, b) => b.ok - a.ok || a.p - b.p);
+  };
+
+  /* ── Lo que vuelve cada cierto tiempo: peluquería, dentista, gasolina, Marta ── */
+  const ciclos = (P, evs, hoy) => {
+    const g = new Map(), pon = (k, n, f, tipo) => { const x = g.get(k) || { n, tipo, d: new Set() }; x.d.add(f); g.set(k, x); };
+    const kf = new Set(P.fijos.map(x => x.k));
+    for (const m of P.l) if (m.i < 0 && !m.fijo && !kf.has(m.k) && !['nada', 'bizum', 'efectivo', 'subs', 'casa'].includes(m.cat)) pon('m' + m.k, M.nombre(m.c), m.f, 'sitio');
+    for (const e of evs) { const f = e.ini.slice(0, 10); if (f > hoy) continue; const p = e.t.match(/\bcon\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)(?:\s+y\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+))?/); if (p) for (const n of [p[1], p[2]]) if (n) pon('p' + plano(n), n, f, 'persona'); if (!p && !e.dia) pon('e' + plano(e.t), e.t, f, 'cita'); }
+    const futuro = new Set(evs.filter(e => e.ini.slice(0, 10) > hoy).flatMap(e => plano(e.t).split(/[^a-zñ]+/)));
+    const r = [];
+    for (const [, x] of g) {
+      const d = [...x.d].sort(), v = d.slice(1).map((f, i) => entre(d[i], f)), n = mediana(v), va = entre(d.at(-1), hoy); if (d.length < 4 || n < 12) continue;
+      if (mediana(v.map(y => Math.abs(y - n))) > n * .3 || va < n * 1.2 || va > n * 4 || va < n + 5) continue;
+      if (futuro.has(plano(x.n).split(/\s+/)[0])) continue;
+      r.push({ ...x, d: undefined, veces: d.length, cada: Math.round(n), van: va, ultimo: d.at(-1), peso: va / n });
+    }
+    const vistos = new Set(); return r.sort((a, b) => b.peso - a.peso).filter(x => { const k = plano(x.n); return !vistos.has(k) && vistos.add(k); }).slice(0, 5);
+  };
+
+  /* ── El año ── */
+  const anuario = (P, t, a) => {
+    const l = P.l.filter(m => m.f.startsWith(a) && m.cat !== 'nada'), sal = l.filter(m => m.i < 0), dd = sal.filter(m => !m.fijo), dias = t.filter(x => x.f.startsWith(a)), con = dias.filter(x => x.g !== undefined);
+    const mes = Array.from({ length: 12 }, (_, i) => { const m = `${a}-${p2(i + 1)}`; return { m, dia: red(-dd.filter(x => x.f.startsWith(m)).reduce((s, x) => s + x.i, 0)) || 0, fijo: red(-sal.filter(x => x.fijo && x.f.startsWith(m)).reduce((s, x) => s + x.i, 0)) || 0 }; });
+    const g = new Map(); for (const m of dd) if (!['bizum', 'efectivo'].includes(m.cat)) { const x = g.get(m.k) || { n: M.nombre(m.c), v: 0, t: 0 }; x.v++; x.t -= m.i; g.set(m.k, x); }
+    let racha = 0, mejor = { n: 0 }; for (const x of con) { racha = x.g ? 0 : racha + 1; if (racha > mejor.n) mejor = { n: racha, f: x.f }; }
+    const caro = [...con].sort((x, y) => y.g - x.g)[0], sue = dias.filter(x => x.sue !== undefined), pas = dias.filter(x => x.pas !== undefined);
+    const top = caro ? dd.filter(m => m.f === caro.f).sort((x, y) => x.i - y.i)[0] : null;
+    const sem = [1, 2, 3, 4, 5, 6, 0].map(w => media(con.filter(x => x.w === w).map(x => x.g)));
+    return { mes, dia: red(-dd.reduce((s, m) => s + m.i, 0)) || 0, fijo: red(-sal.filter(m => m.fijo).reduce((s, m) => s + m.i, 0)) || 0, entra: red(l.filter(m => m.i > 0).reduce((s, m) => s + m.i, 0)), pagos: dd.length, dias: con.length, caro, top, sitio: [...g.values()].sort((x, y) => y.v - x.v)[0], racha: mejor, sem, sue: sue.length >= 14 ? media(sue.map(x => x.sue)) : null, pas: pas.length >= 14 ? media(pas.map(x => x.pas)) : null, mejorPas: [...pas].sort((x, y) => y.pas - x.pas)[0] };
+  };
+
+  const CIUDADES = { 'A Coruña': [43.36, -8.41], Albacete: [38.99, -1.86], Alicante: [38.35, -.48], Almería: [36.84, -2.46], Badajoz: [38.88, -6.97], Barcelona: [41.39, 2.17], Bilbao: [43.26, -2.93], Burgos: [42.34, -3.7], Cádiz: [36.53, -6.29], Córdoba: [37.88, -4.78], Gijón: [43.53, -5.66], Granada: [37.18, -3.6], Huelva: [37.26, -6.95], 'Las Palmas': [28.12, -15.43], León: [42.6, -5.57], Logroño: [42.47, -2.45], Madrid: [40.42, -3.7], Málaga: [36.72, -4.42], Murcia: [37.99, -1.13], Oviedo: [43.36, -5.85], Palma: [39.57, 2.65], Pamplona: [42.81, -1.65], Salamanca: [40.97, -5.66], 'San Sebastián': [43.32, -1.98], 'Santa Cruz de Tenerife': [28.46, -16.25], Santander: [43.46, -3.81], Sevilla: [37.39, -5.98], Toledo: [39.86, -4.03], Valencia: [39.47, -.38], Valladolid: [41.65, -4.72], Vigo: [42.24, -8.72], Vitoria: [42.85, -2.67], Zaragoza: [41.65, -.88] };
+
+  /* ── Sol y luna, como en los calendarios de pared ── */
+  const RAD = Math.PI / 180;
+  const sol = (f, lat, lon) => {
+    const J = dia(f).getTime() / 864e5 + 2440587.5, n = Math.round(J - 2451545 + .0008), Js = n - lon / 360, Mm = (357.5291 + .98560028 * Js) % 360, C = 1.9148 * Math.sin(Mm * RAD) + .02 * Math.sin(2 * Mm * RAD) + .0003 * Math.sin(3 * Mm * RAD), L = (Mm + C + 282.9372) % 360;
+    const Jt = 2451545 + Js + .0053 * Math.sin(Mm * RAD) - .0069 * Math.sin(2 * L * RAD), d = Math.asin(Math.sin(L * RAD) * Math.sin(23.4397 * RAD)), w = Math.acos((Math.sin(-.833 * RAD) - Math.sin(lat * RAD) * Math.sin(d)) / (Math.cos(lat * RAD) * Math.cos(d))) / RAD;
+    const h = j => { const x = new Date((j - 2440587.5) * 864e5); return x.getHours() * 60 + x.getMinutes() + x.getSeconds() / 60; }; return { sale: h(Jt - w / 360), pone: h(Jt + w / 360) };
+  };
+  const luna = f => { const e = (((dia(f).getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 / 29.530588853) % 1 + 1) % 1, n = ['Luna nueva', 'Luna creciente', 'Cuarto creciente', 'Luna casi llena', 'Luna llena', 'Luna menguante', 'Cuarto menguante', 'Luna menguante']; return { e, n: n[Math.floor(e * 8 + .5) % 8] }; };
+
+  /* ── Lo que contesta la Raspberry: al pagar y por la mañana ── */
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'], MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const eurC = n => M.eur(n, Number.isInteger(n) ? 0 : 2), frase = r => !r.banda ? '' : Math.abs(r.dif) < Math.max(10, r.normal * .05) ? 'Este mes vas como siempre.' : `Este mes vas ${M.eur(Math.abs(r.dif))} por ${r.dif > 0 ? 'encima' : 'debajo'} de lo normal.`;
+  const reune = (e, hoy) => { const c = conciliar(e.movs || [], e.apuntes || []), P = M.preparar(c.l, e.reglas || {}); return { ...c, P, hoy }; };
+  const aviso = (e, nuevos, hoy) => {
+    const pagos = nuevos.filter(a => a.k === 'pago'); if (!pagos.length) return nuevos.length ? 'Apuntado.' : 'Nada nuevo.';
+    const { P } = reune(e, hoy), g = -P.l.filter(m => m.f === hoy && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.i, 0), u = pagos.at(-1);
+    return [`${pagos.length > 1 ? `${pagos.length} apuntes. El último, ` : ''}${u.i > 0 ? 'Entran ' : ''}${eurC(Math.abs(u.i))}, ${u.c}.`, g ? `Hoy llevas ${eurC(red(g))}.` : '', frase(ritmo(P, hoy))].filter(Boolean).join(' ');
+  };
+  const cielo = t => !t ? '' : `${t.llu >= 1 ? 'Lluvia' : 'Sin lluvia'}, entre ${Math.round(t.min)} y ${Math.round(t.max)} grados.`;
+  const parte = (e, hoy) => {
+    const { P } = reune(e, hoy), d = dia(hoy), ay = mas(hoy, -1), evs = e.evs || [], l = M.enDia(evs, hoy), r = ritmo(P, hoy), g = -P.l.filter(m => m.f === ay && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.i, 0);
+    const c = P.fijos.filter(x => x.proximo === hoy || x.proximo === mas(hoy, 1)), y = ciclos(P, evs, hoy)[0];
+    return [`${DIAS[d.getDay()][0].toUpperCase()}${DIAS[d.getDay()].slice(1)}, ${d.getDate()} de ${MES[d.getMonth()]}.`, cielo(e.tiempo?.[hoy]),
+      l.length ? `Hoy tienes ${l.map(x => x.dia ? x.t : `${x.t} a las ${x.ini.slice(0, 10) < hoy ? '00:00' : x.ini.slice(11)}`).join('; ')}.` : evs.length ? 'Hoy no tienes nada en la agenda.' : '',
+      P.hasta >= ay ? g > 0 ? `Ayer gastaste ${M.eur(g)}.` : 'Ayer no gastaste nada.' : '', frase(r), ...c.map(x => `${x.proximo === hoy ? 'Hoy' : 'Mañana'} te cobran ${x.nombre}, ${eurC(x.importe)}.`),
+      y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
+  };
+
+  raiz.Vida = { linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+})(globalThis);

@@ -1,0 +1,103 @@
+/* El panel en casa. Recibe lo que manda el iPhone, lo guarda en archivos de texto y sirve la página.
+   Sin dependencias: solo Node 18 o más nuevo. Escucha solo dentro de la propia Raspberry; Tailscale lo lleva al móvil cifrado. */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const AQUI = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(AQUI, 'web'), DATOS = process.env.PANEL_DATOS || path.join(AQUI, 'datos'), PUERTO = +(process.env.PANEL_PUERTO ?? 8420), DONDE = process.env.PANEL_DONDE || '127.0.0.1';
+const pide = createRequire(import.meta.url); pide('./web/motor.js'); pide('./web/vida.js'); const ICAL = pide('./web/ical.js'), { Motor: M, Vida: V } = globalThis;
+
+fs.mkdirSync(DATOS, { recursive: true, mode: 0o700 });
+const en = f => path.join(DATOS, f), escribe = (f, t) => { const tmp = en(`${f}.${process.pid}.tmp`); fs.writeFileSync(tmp, t, { mode: 0o600 }); fs.renameSync(tmp, en(f)); };
+const lee = (f, si) => { try { return JSON.parse(fs.readFileSync(en(f), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') { console.error(`No se puede leer ${f}: ${e.message}. Se aparta y se sigue.`); fs.renameSync(en(f), en(`${f}.roto-${Date.now()}`)); } return si; } };
+if (!fs.existsSync(en('clave'))) escribe('clave', crypto.randomBytes(12).toString('base64url'));
+const CLAVE = fs.readFileSync(en('clave'), 'utf8').trim(), firma = crypto.createHmac('sha256', CLAVE).update('panel').digest('base64url');
+
+const ahora = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return { f: M.iso(d), h: `${p(d.getHours())}:${p(d.getMinutes())}` }; };
+const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
+let apuntes = fs.existsSync(en('diario.txt')) ? V.juntar([], V.diario(fs.readFileSync(en('diario.txt'), 'utf8')).apuntes) : [];
+let evs = lee('calendario.json', []), tiempo = lee('tiempo.json', {}), estado = lee('estado.json', {}), version = Date.now();
+const cambia = () => { version = Math.max(version + 1, Date.now()); }, guardaPanel = () => { escribe('panel.json', JSON.stringify(panel)); cambia(); };
+const todo = () => ({ movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiempo });
+
+/* El iPhone manda el diario entero cada vez: si un día no hubo cobertura, el siguiente pago lo recupera. */
+const apunta = texto => {
+  const { apuntes: l, mal } = V.diario(texto, ahora()), antes = new Set(apuntes.map(V.huella)), nuevos = l.filter(a => !antes.has(V.huella(a)) && antes.add(V.huella(a)));
+  if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
+  const raros = mal.filter(x => !/c[oó]digo|clave|contrase|\bpin\b|token/i.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
+  return nuevos;
+};
+const dec = n => String(Math.abs(n).toFixed(2)).replace('.', ',');
+const renglon = a => `${a.f}${a.h ? ` ${a.h}` : ''} | ${a.k === 'pago' ? `${a.banco ? 'Banco ' : ''}${a.i > 0 ? 'Has recibido ' : ''}${dec(a.i)} € | ${a.c}` : a.k === 'sitio' ? `${a.va ? 'Llego a' : 'Salgo de'} ${a.s}` : [a.de ? `Sueño ${a.de}-${a.a}` : a.sue ? `Sueño ${String(a.sue).replace('.', ',')}` : '', a.pas !== undefined ? `Pasos ${a.pas}` : '', a.pul ? `Pulso ${a.pul}` : '', a.ent ? `Entreno ${a.ent}` : ''].filter(Boolean).join(' · ')}\n`;
+
+/* ── Fuera de casa solo se pide el calendario y el tiempo ── */
+const trae = async (url, tope = 8e6) => { const r = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'follow' }); if (!r.ok) throw Error(`respuesta ${r.status}`); const b = Buffer.from(await r.arrayBuffer()); if (b.length > tope) throw Error('demasiado grande'); return b.toString('utf8'); };
+const calendarios = async () => {
+  if (!panel.calendarios.length) { if (evs.length) { evs = []; escribe('calendario.json', '[]'); cambia(); } return; }
+  const sale = []; let bien = 0;
+  for (const c of panel.calendarios) try { sale.push(...M.eventos(await trae(c.url), ICAL, ahora().f)); c.error = ''; bien++; } catch (e) { c.error = /respuesta 4/.test(e.message) ? 'La dirección no funciona. Cópiala otra vez.' : 'No se ha podido leer ahora.'; }
+  if (bien < panel.calendarios.length && evs.length) return cambia(); /* si falla uno, se queda lo último bueno */
+  const n = JSON.stringify(sale.sort((a, b) => a.ini < b.ini ? -1 : 1)); if (n !== JSON.stringify(evs)) { evs = JSON.parse(n); escribe('calendario.json', n); } estado.calendario = new Date().toISOString(); cambia();
+};
+const cielo = async () => {
+  const c = V.CIUDADES[panel.ciudad]; if (!c) return;
+  const j = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${c[0]}&longitude=${c[1]}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`)), d = j.daily;
+  d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; }); escribe('tiempo.json', JSON.stringify(tiempo)); estado.tiempo = new Date().toISOString(); cambia();
+};
+const copia = () => { const d = en('copias'), n = `panel-${ahora().f}.json`; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (fs.existsSync(path.join(d, n))) return; fs.writeFileSync(path.join(d, n), JSON.stringify({ ...panel, calendarios: [], diario: apuntes.map(renglon).join('') }), { mode: 0o600 }); fs.readdirSync(d).filter(x => /^panel-.*\.json$/.test(x)).sort().slice(0, -30).forEach(x => fs.rmSync(path.join(d, x))); };
+const ronda = async () => { for (const [n, f] of [['calendario', calendarios], ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
+
+/* ── La puerta ── */
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const SEGURO = { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
+const igual = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
+let fallos = []; const pasa = q => {
+  if (igual((q.headers.cookie || '').match(/(?:^|;\s*)panel=([\w-]+)/)?.[1] || '', firma)) return true;
+  const c = q.headers.clave || (q.headers.authorization || '').replace(/^Bearer\s+/i, ''); if (!c) return false; fallos = fallos.filter(t => Date.now() - t < 6e4); if (fallos.length >= 20) return false; if (igual(c, CLAVE)) return true; fallos.push(Date.now()); return false;
+};
+const cuerpo = (q, tope = 12e6) => new Promise((ok, no) => { const l = []; let n = 0; q.on('data', d => { n += d.length; if (n > tope) { no(Object.assign(Error('demasiado grande'), { cod: 413 })); q.destroy(); } else l.push(d); }); q.on('end', () => ok(Buffer.concat(l).toString('utf8'))); q.on('error', no); });
+const manda = (r, cod, t, tipo = 'text/plain; charset=utf-8', mas = {}) => { r.writeHead(cod, { ...SEGURO, 'Content-Type': tipo, 'Cache-Control': 'no-store', ...mas }); r.end(t); }, json = (r, x, mas) => manda(r, 200, JSON.stringify(x), 'application/json; charset=utf-8', mas);
+const texto = (q, t) => { /* Atajos puede mandar el texto tal cual, un JSON o un formulario. */
+  const c = q.headers['content-type'] || '', limite = c.match(/boundary="?([^";]+)/)?.[1]; if (limite) return t.split(`--${limite}`).map(p => p.split(/\r?\n\r?\n/).slice(1).join('\n\n').trim()).filter(Boolean).join('\n');
+  if (/json/.test(c) || /^\s*[{[]/.test(t)) try { const j = JSON.parse(t); return typeof j === 'string' ? j : Object.values(j).filter(x => typeof x === 'string').join('\n'); } catch { /* era texto */ } if (/urlencoded/.test(c)) return [...new URLSearchParams(t).values()].join('\n') || t; return t;
+};
+const FECHA = /^\d{4}-\d\d-\d\d$/, malo = t => Object.assign(Error(t), { cod: 400 });
+const cambiaPanel = j => {
+  if (j.movs !== undefined) { if (!Array.isArray(j.movs) || j.movs.length > 60000 || !j.movs.every(m => m && FECHA.test(m.f) && Number.isFinite(m.i) && typeof m.c === 'string')) throw malo('Movimientos mal escritos.'); panel.movs = j.movs.map(({ f, i, c, d }) => ({ f, i, c: c.slice(0, 200), d: String(d || '').slice(0, 200) })); panel.traido = ahora().f; }
+  if (j.reglas !== undefined) { if (!j.reglas || typeof j.reglas !== 'object') throw malo('Reglas mal escritas.'); panel.reglas = Object.fromEntries(Object.entries(j.reglas).filter(([k, c]) => k.length < 200 && Object.hasOwn(M.CATS, c))); }
+  if (j.ciudad !== undefined) { if (j.ciudad && !Object.hasOwn(V.CIUDADES, j.ciudad)) throw malo('No conozco esa ciudad.'); if (panel.ciudad !== j.ciudad) { panel.ciudad = j.ciudad; tiempo = {}; estado.tiempo = ''; escribe('tiempo.json', '{}'); } }
+  if (j.masCalendario !== undefined) { let u; try { u = new URL(String(j.masCalendario).trim().replace(/^webcal:/i, 'https:')); } catch { throw malo('Eso no es una dirección.'); } if (u.protocol !== 'https:' && !process.env.PANEL_PRUEBA) throw malo('La dirección tiene que empezar por https.'); if (!panel.calendarios.some(c => c.url === u.href)) panel.calendarios.push({ url: u.href }); }
+  if (j.menosCalendario !== undefined) panel.calendarios.splice(+j.menosCalendario, 1);
+  if (j.sinDudas) { dudas.length = 0; escribe('dudas.json', '[]'); }
+  if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
+  guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined) return ronda();
+};
+const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '' })) });
+
+const atiende = async (q, r) => {
+  const u = new URL(q.url, 'http://x'), p = u.pathname, met = q.method;
+  if (met !== 'GET' && met !== 'HEAD' && q.headers['sec-fetch-site'] && !/^(same-origin|none)$/.test(q.headers['sec-fetch-site'])) return manda(r, 403, 'No.');
+  if (p === '/entrar' && met === 'POST') { const c = (await cuerpo(q, 1e4)).trim(); q.headers.clave = c; q.headers.cookie = ''; if (!c || !pasa(q)) return manda(r, 401, 'Esa no es la clave.'); return manda(r, 200, 'Dentro.', undefined, { 'Set-Cookie': `panel=${firma}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${q.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` }); }
+  if (/^\/(api\/|diario$|resumen$)/.test(p)) {
+    if (!pasa(q)) return manda(r, 401, 'Falta la clave o no es esa.');
+    if (p === '/diario' && met === 'POST') { const n = apunta(texto(q, await cuerpo(q))); return manda(r, 200, V.aviso(todo(), n, ahora().f)); }
+    if (p === '/resumen' && met === 'GET') return manda(r, 200, V.parte(todo(), ahora().f));
+    if (p === '/api/datos' && met === 'GET') return u.searchParams.get('v') === String(version) ? manda(r, 204) : json(r, vista());
+    if (p === '/api/datos' && met === 'PUT') { let j; try { j = JSON.parse(await cuerpo(q)); } catch (e) { throw e.cod ? e : malo('No es JSON.'); } if (!j || typeof j !== 'object') throw malo('No es JSON.'); await cambiaPanel(j); return json(r, vista()); }
+    if (p === '/api/clave' && met === 'GET') return manda(r, 200, CLAVE);
+    if (p === '/api/copia' && met === 'GET') return json(r, { ...panel, calendarios: [], diario: apuntes.map(renglon).join('') });
+    return manda(r, 404, 'No existe.');
+  }
+  if (met !== 'GET' && met !== 'HEAD') return manda(r, 405, 'No se puede.');
+  let f; try { f = path.join(WEB, p === '/' ? 'index.html' : path.normalize(decodeURIComponent(p))); } catch { return manda(r, 404, 'No existe.'); }
+  if (!f.startsWith(WEB + path.sep) || !TIPOS[path.extname(f)]) return manda(r, 404, 'No existe.');
+  let b; try { b = fs.readFileSync(f); } catch { return manda(r, 404, 'No existe.'); }
+  if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', '<html lang="es" data-casa="1"').replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
+  if (q.headers['if-none-match'] === et) return manda(r, 304, '', undefined, { ETag: et }); manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
+};
+const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en la Raspberry.'); }));
+s.listen(PUERTO, DONDE, () => { console.log(`Panel en http://${DONDE}:${s.address().port}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
+for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });
