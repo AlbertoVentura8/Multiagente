@@ -69,8 +69,8 @@ const cuerpo = (q, tope = 12e6) => new Promise((ok, no) => { const l = []; let n
 const manda = (r, cod, t, tipo = 'text/plain; charset=utf-8', mas = {}) => { r.writeHead(cod, { ...SEGURO, 'Content-Type': tipo, 'Cache-Control': 'no-store', ...mas }); r.end(t); }, json = (r, x, mas) => manda(r, 200, JSON.stringify(x), 'application/json; charset=utf-8', mas);
 /* «1.234,50 €» o «€1,234.50», según el idioma del iPhone. Tres cifras tras la coma son miles: los euros no tienen milésimas. */
 const cifra = s => { const n = M.numero(/^\D*\d{1,3}(,\d{3})+\D*$/.test(s) ? s.replace(/,/g, '') : s); return n === null ? s : `${n.toFixed(2).replace('.', ',')} €`; };
-const junta = l => { /* campos sueltos: «importe» y «comercio» forman un pago; lo demás, una línea por campo */
-  const v = n => l.find(([k]) => n.test(k))?.[1], i = v(/^(importe|cantidad|amount)$/i), c = v(/^(comercio|tienda|merchant)$/i), una = x => String(x).replace(/\s+/g, ' ').trim();
+const junta = l => { /* el corrector en inglés cambia «importe» por «import». Campos sueltos: «importe» y «comercio» forman un pago; lo demás, una línea por campo */
+  const v = n => l.find(([k]) => n.test(k))?.[1], i = v(/^(importe?|cantidad|amount)$/i), c = v(/^(comm?erci?[oe]|tienda|merchant)$/i), una = x => String(x).replace(/\s+/g, ' ').trim();
   return i !== undefined && c !== undefined ? `${cifra(una(i)) || 'sin importe'} | ${una(c) || 'Sin nombre'}` : l.map(([, x]) => x).filter(x => typeof x === 'string' && x.trim()).join('\n');
 };
 const texto = (q, t) => { /* Atajos puede mandar el texto tal cual, un JSON o un formulario. */
