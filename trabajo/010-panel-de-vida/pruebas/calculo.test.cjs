@@ -132,3 +132,12 @@ test('mover dinero entre tus bancos no es gastar', () => {
 test('dos bancos con el mismo cargo el mismo día: se quedan los dos; el extracto viejo sin banco no se duplica', () => {
   const c = b => ({ f: '2026-11-01', i: -2, c: 'Café', d: '', ...(b && { b }) }); A.equal(M.unir([c('imagin')], [c('Sabadell')]).length, 2); const l = M.unir([c()], [c('imagin')]); A.deepEqual(l, [c('imagin')]); A.equal(M.unir(l, [c('imagin'), c('imagin')]).length, 2);
 });
+require('../web/extracto-pdf.js');
+const [mayor, menor] = process.versions.node.split('.').map(Number);
+test('extracto en PDF de Trade Republic: todas las filas y el saldo cuadra', { skip: mayor < 22 || (mayor === 22 && menor < 13) }, async () => {
+  const p = await ExtractoPdf.abrir(new Uint8Array(require('fs').readFileSync(__dirname + '/extracto-inventado.pdf')), require('url').pathToFileURL(__dirname + '/../web/').href), r = ExtractoPdf.leer(p);
+  A.equal(r.movs.length, 90); A.equal(r.cuadra, true); A.equal(r.banco, 'Trade Republic'); A.deepEqual(r.movs.slice(0, 2), [{ f: '2026-01-01', i: 500, c: 'Incoming transfer from Persona Inventada', d: 'Transferencia' }, { f: '2026-01-04', i: -3.2, c: 'CAFETERIA EL SOL', d: 'Transacción con tarjeta' }]);
+  A.ok(r.movs[2].x); A.equal(r.movs[2].i, -150); A.equal(r.movs[4].i, 12.5); A.match(r.movs[4].c, /^Reembolso ZAPATERIA 12,50$/); A.equal(M.preparar(r.movs, {}).l[2].cat, 'nada');
+  const iban = p.map(l => l.map(q => q.t.includes('Incoming transfer') ? { ...q, t: 'Ingreso aceptado: ES0000000000000000000000 a DE00000000000000000000' } : q)); A.equal(ExtractoPdf.leer(iban).movs[0].c, 'Ingreso aceptado');
+  const falta = p.map(l => l.filter(q => Math.abs(q.y - p[0].find(z => z.t.includes('PANADERIA')).y) > 6 || l !== p[0])); A.equal(ExtractoPdf.leer(falta).cuadra, false); A.equal(ExtractoPdf.leer([[{ t: 'Otra cosa', x: 1, y: 1, w: 9, h: 8 }]]), null);
+});

@@ -100,6 +100,7 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 `web/` es la misma página que se ve como artefacto en Claude. Con la Raspberry, o con un ordenador, el servidor le pone `data-casa` y entonces lee y escribe en él; sin servidor, guarda en el navegador.
 
 - `web/motor.js`: extractos, categorías, gastos fijos, semanas y calendario.
+- `web/extracto-pdf.js`: el extracto en PDF de Trade Republic, comprobado contra el saldo de cada fila.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
 - `web/demo.js`: datos inventados para el ejemplo.
 - `servidor.mjs`: recibe, guarda y sirve. Sin dependencias.
@@ -109,4 +110,4 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 TZ=Europe/Madrid node --test pruebas/*.test.*js
 ```
 
-`web/ical.js` es [ical.js](https://github.com/kewisch/ical.js) (MPL 2.0), `web/xlsx.js` es [SheetJS CE](https://sheetjs.com) (Apache 2.0) y las letras Bevan y Libre Franklin tienen licencia OFL (`web/letras/LICENCIA.txt`). El tiempo es de [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
+`web/ical.js` es [ical.js](https://github.com/kewisch/ical.js) (MPL 2.0), `web/xlsx.js` es [SheetJS CE](https://sheetjs.com) (Apache 2.0), `web/pdf.js` y `web/pdf-lector.js` son [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0) y las letras Bevan y Libre Franklin tienen licencia OFL (`web/letras/LICENCIA.txt`). El tiempo es de [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
