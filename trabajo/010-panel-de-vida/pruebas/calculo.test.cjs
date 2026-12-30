@@ -160,7 +160,7 @@ test('un aviso pegado en el panel se lee como los que llegan solos', () => {
 test('lo normal con una cuenta de uso irregular no es cero, y un viaje no lo dispara', () => {
   const l = [{ f: '2026-01-10', i: -5, c: 'PRUEBA' }]; /* un pago suelto meses antes de empezar a usarla */
   for (let f = '2026-06-01', n = 0; f <= '2026-12-28'; f = M.mas(f, 7), n++) { l.push({ f: M.mas(f, 3), i: -10, c: 'BAR SOL' }, { f: M.mas(f, 5), i: -30, c: 'MERCADONA' }); if (n % 3 === 0) l.push({ f, i: -21, c: 'CAFE LUNA' }); }
-  for (let d = 5; d <= 16; d++) l.push({ f: `2026-12-${String(d).padStart(2, '0')}`, i: -200, c: `MERPAGO*TIENDA${d}, 300.000,00 ARS, exchange rate: 0,00059` });
+  for (let d = 5; d <= 16; d++) l.push({ f: `2026-12-${String(d).padStart(2, '0')}`, i: -200, c: `MERPAGO*TIENDA${d}, 4.000,00 MXN, exchange rate: 0,05` });
   l.push({ f: '2026-09-02', i: -20, c: 'APP SUELTA, 22,00 $, exchange rate: 0,92' }); l.sort((a, b) => a.f < b.f ? -1 : 1);
   const P = M.preparar(l, {}); A.equal(P.activo, '2026-06-01'); A.equal(P.viaje.size, 12); A.ok(P.viaje.has('2026-12-14') && !P.viaje.has('2026-09-02'));
   const t = V.tabla(P, [], [], '2026-12-30'), c = V.costumbre(t, '2026-12-28'); A.deepEqual([c.n, c.con], [23, 7]); A.equal(Math.round(c.media * 100), Math.round(21 * 7 / 23 * 100)); A.equal(V.costumbre(t, '2026-06-20'), null);
@@ -168,6 +168,47 @@ test('lo normal con una cuenta de uso irregular no es cero, y un viaje no lo dis
   A.ok(V.anuario(P, t, '2026').racha.n < 20); A.equal(M.comun([0, 0, 0, 0, 0, 0, 0, 283]), 0); A.equal(M.comun([]), 0); A.equal(M.comun([10, 20, 30]), 20);
 });
 test('nombres con otra moneda o con la pasarela de pago delante', () => {
-  const n = c => M.nombre(c); A.equal(n('MERPAGO*ELD10SDELSANDWICH, 7.000,00 ARS, exchange rate: 0,000597, ECB rate: 0,00059'), 'Eld10sdelsandwich'); A.equal(n('BACKBLAZE INC, 7,38 $, exchange rate: 0,92'), 'Backblaze Inc'); A.equal(n('PAYPAL *CABIFY'), 'Cabify'); A.equal(n('Revolut**9033*'), 'Revolut'); A.equal(n('PAYPAL'), 'Paypal');
-  A.equal(M.categoria({ c: 'PAYPAL *CABIFY', d: '' }), 'transporte'); A.equal(M.clave({ c: 'MERPAGO*CAFE SOL, 7.000,00 ARS, exchange rate: 0,1' }), M.clave({ c: 'MERPAGO*CAFE SOL, 9.500,00 ARS, exchange rate: 0,2' }));
+  const n = c => M.nombre(c); A.equal(n('MERPAGO*KIOSCO10INVENTADO, 1.234,00 MXN, exchange rate: 0,049, ECB rate: 0,048'), 'Kiosco10inventado'); A.equal(n('BACKBLAZE INC, 7,38 $, exchange rate: 0,92'), 'Backblaze Inc'); A.equal(n('PAYPAL *CABIFY'), 'Cabify'); A.equal(n('Revolut**9033*'), 'Revolut'); A.equal(n('PAYPAL'), 'Paypal');
+  A.equal(M.categoria({ c: 'PAYPAL *CABIFY', d: '' }), 'transporte'); A.equal(M.clave({ c: 'MERPAGO*CAFE SOL, 1.234,00 MXN, exchange rate: 0,1' }), M.clave({ c: 'MERPAGO*CAFE SOL, 2.345,00 MXN, exchange rate: 0,2' }));
+});
+const CONSOLIDADO = (dia2 = '-12,50€') => `"Cuentas corrientes Resúmenes",,,,,,,,,,,
+"Cuenta personal (EUR)",,,,,,,,,,,
+"Saldo de apertura","100,00€",,,,,,,,,,
+"Cuentas de Ahorro Transaction Statements",,,,,,,,,,,
+"Fecha","Descripción","TAE","TIN","Interés bruto","Interés neto",,,,,,
+"1/1/26","Interés neto pagado","1.15%","1.15%","0,01€","0,01€",,,,,,
+"Cuentas corrientes Estado de transacciones",,,,,,,,,,,
+"Cuenta personal (EUR)",,,,,,,,,,,
+"Fecha","Descripción","Categoría","Entradas/salidas de dinero","Saldo","Impuestos retenidos","Otros impuestos","Comisiones",,,,
+"2 ene 2026","Pago de PERSONA INVENTADA PRUEBA","Recargar","1.000,00€","1.100,00€","0,00€","0,00€","0,00€",,,,
+"3 ene 2026","Mercadona","Comercio","${dia2}","1.087,50€","0,00€","0,00€","0,00€",,,,
+"4 ene 2026","To Persona Inventada","Otras","-50,00€","1.037,50€","0,00€","0,00€","0,00€",,,,
+"5 ene 2026","Bizum purchase at: AMAZON","Otras","-20,00€","1.017,50€","0,00€","0,00€","0,00€",,,,
+"6 ene 2026","Bizum payment to: Otra P.P.","Otras","-7,00€","1.010,50€","0,00€","0,00€","0,00€",,,,
+"7 ene 2026","Bizum payment to: Persona I.P.","Otras","-10,50€","1.000,00€","0,00€","0,00€","0,00€",,,,
+"8 ene 2026","Dinero añadido a través de BIZUM","Recargar","8,00€","1.008,00€","0,00€","0,00€","0,00€",,,,
+"9 ene 2026","Una recarga de Apple Pay con *1234","Recargar","92,00€","1.100,00€","0,00€","0,00€","0,00€",,,,
+"10 ene 2026","To Cuenta\u00a0Remunerada","Otras","-100,00€","1.000,00€","0,00€","0,00€","0,00€",,,,
+"11 ene 2026","Conversión a USD","Cambio","-10,00€","990,00€","0,00€","0,00€","0,00€",,,,
+"12 feb 2026","Pago de PERSONA INVENTADA PRUEBA","Recargar","5,00€","995,00€","0,00€","0,00€","0,00€",,,,
+"13 sept 2026","Pago de PERSONA INVENTADA PRUEBA","Recargar","5,00€","1.000,00€","0,00€","0,00€","0,00€",,,,
+"14 sept 2026","To Persona Inventada","Otras","-50,00€","950,00€","0,00€","0,00€","0,00€",,,,
+"15 dic 2026","To Persona Inventada Prueba","Otras","-50,00€","900,00€","0,00€","0,00€","0,00€",,,,
+"16 dic 2026","Return: TIENDA SOL","Reembolso","3,00€","903,00€","0,00€","0,00€","0,00€",,,,
+"Total",,,"803,00€",,"0,00€","0,00€","0,00€",,,,
+"Glosario",,,,,,,,,,,
+`;
+test('Revolut, extracto consolidado: solo los movimientos, con el saldo comprobado y los traspasos aparte', () => {
+  const r = M.movimientos(M.csv(CONSOLIDADO()), 'cualquiera.csv'); A.deepEqual([r.banco, r.movs.length, r.saltadas, r.cuadra, r.yo], ['Revolut', 15, 0, true, 'Persona Inventada Prueba']);
+  A.deepEqual(r.movs.filter(m => !m.x).map(m => [m.f, m.i, m.c]), [['2026-01-03', -12.5, 'Mercadona'], ['2026-01-05', -20, 'AMAZON'], ['2026-01-06', -7, 'Bizum a Otra P.P.'], ['2026-01-08', 8, 'Bizum recibido'], ['2026-12-16', 3, 'TIENDA SOL']]);
+  A.equal(r.movs.filter(m => m.y).length, 7); A.ok(r.movs.some(m => m.x && m.c === 'Recarga con Apple Pay')); const mal = M.movimientos(M.csv(CONSOLIDADO('-12,40€')), 'x.csv'); A.deepEqual([mal.cuadra, mal.malas], [false, 1]);
+  const al = M.csv(CONSOLIDADO()), inv = [...al.slice(0, 9), ...al.slice(9, 24).reverse(), ...al.slice(24)]; A.equal(M.movimientos(inv, 'x.csv').cuadra, true);
+  /* el mismo nombre en otro banco: también es el titular; otra persona, no */
+  const P = M.preparar([...r.movs.map(({ y, ...m }) => ({ ...m, b: 'Revolut' })), { f: '2026-06-01', i: 77, c: 'Incoming transfer from PERSONA INVENTADA PRUEBA', d: '', b: 'Trade Republic' }, { f: '2026-06-02', i: 1500, c: 'NOMINA EMPRESA SOL', d: '', b: 'Sabadell' }, { f: '2026-06-03', i: -30, c: 'Transferencia a Persona Distinta', d: '', b: 'Sabadell' }], {});
+  A.deepEqual(P.l.filter(m => m.b !== 'Revolut').map(m => m.cat === 'nada'), [true, false, false]);
+  A.equal(M.fecha('30 dic 2026'), '2026-12-30'); A.equal(M.fecha('3 Jan 2026'), '2026-01-03'); A.equal(M.fecha('31 feb 2026'), null); A.equal(M.fecha('5 xyz 2026'), null);
+});
+test('dos personas que se mandan dinero alguna vez no son el titular', () => {
+  const l = [['Tipo', 'Producto', 'Fecha de inicio', 'Descripción', 'Importe', 'Comisión', 'Divisa', 'Estado'], ...[[-41, 'Transferencia a Otra Persona'], [-42, 'Transferencia a Otra Persona'], [43, 'Transferencia de OTRA PERSONA'], [-5, 'Bar Sol']].map(([i, c], n) => ['Transferencia', 'Actual', `2026-07-0${n + 1} 10:00:00`, c, String(i), '0.00', 'EUR', 'COMPLETADO'])];
+  const r = M.movimientos(l, 'x.csv'); A.equal(r.yo, null); A.equal(r.movs.length, 4); A.ok(!r.movs.some(m => m.x));
 });

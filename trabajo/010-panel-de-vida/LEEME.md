@@ -100,6 +100,7 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 `web/` es la misma página que se ve como artefacto en Claude. Con la Raspberry, o con un ordenador, el servidor le pone `data-casa` y entonces lee y escribe en él; sin servidor, guarda en el navegador.
 
 - `web/motor.js`: extractos, categorías, gastos fijos, semanas y calendario.
+- El extracto consolidado de Revolut (CSV) trae muchas tablas: solo se usan las de movimientos y se comprueba el saldo línea a línea. Los traspasos con el nombre del titular se apartan y se pregunta antes de guardar.
 - `web/extracto-pdf.js`: el extracto en PDF de Trade Republic, comprobado contra el saldo de cada fila.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
 - `web/demo.js`: datos inventados para el ejemplo.

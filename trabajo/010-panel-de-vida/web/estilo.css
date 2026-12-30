@@ -64,6 +64,7 @@ dialog{border:0;padding:22px 18px calc(20px + env(safe-area-inset-bottom,0px));b
 .ops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}.ops .btn{margin:0;padding:8px;font-size:15px}
 ol{margin:10px 0 0;padding-left:22px}ol li{display:list-item;border:0;padding:4px 0}ol li b{display:inline}
 textarea,select,input[type=url],input[type=password]{width:100%;font:16px/1.4 inherit;font-family:inherit;color:var(--ink);background:var(--hoja);border:2px solid var(--ink);border-radius:4px;padding:11px 12px;margin:6px 0 10px}textarea{min-height:92px;resize:vertical}label{font-weight:600;font-size:15px;display:block;margin-top:12px}
+.marca{display:flex;gap:12px;align-items:flex-start;padding:10px 0;line-height:1.35}.marca input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--dom)}
 details{border-top:1px solid var(--raya)}details:first-of-type{border:0}summary{cursor:pointer;font-weight:600;padding:13px 0;min-height:48px}details>*:last-child{margin-bottom:14px}
 code{font:600 14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:var(--noche);padding:2px 5px;border-radius:3px}pre{margin:10px 0 0;white-space:pre-wrap}pre code{display:block;padding:10px}
 .viaje{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;text-align:center;margin:16px 0 6px;font-size:14px;line-height:1.25}.viaje svg{width:100%;max-width:64px;height:auto;display:block;margin:0 auto 6px}.viaje i{font:400 26px/1 Bevan,serif}

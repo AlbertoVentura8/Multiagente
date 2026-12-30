@@ -22,6 +22,7 @@
     else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
     const n = Number(s); return Number.isFinite(n) ? (neg ? -n : n) : null;
   };
+  const MESES = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
   const fecha = v => {
     let a, m, d;
     if (typeof v === 'number') {
@@ -31,6 +32,7 @@
       const s = String(v ?? '').trim(); let r;
       if ((r = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [a, m, d] = [+r[1], +r[2], +r[3]];
       else if ((r = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/))) [d, m, a] = [+r[1], +r[2], +r[3]];
+      else if ((r = s.match(/^(\d{1,2}) (?:de )?([a-z]{3})[a-z]*\.?,? (?:de )?(\d{4})(?!\d)/i)) && MESES[r[2].toLowerCase()]) [d, m, a] = [+r[1], MESES[r[2].toLowerCase()], +r[3]];
       else return null;
       if (a < 100) a += 2000;
     }
@@ -72,11 +74,41 @@
     if (h.includes('account_type') && h.includes('transaction_id')) return { b: 'Trade Republic', f: en(/^date$/), importe, divisa: en(/^currency$/), texto: [/counterparty.*name|merchant/, /^name$/, /^description$/, /^type$/].map(en).filter(k => k >= 0), aparte: r => ['symbol', 'shares'].some(k => String(r[h.indexOf(k)] ?? '').trim()) || /trad|securit|corporate/.test(plano(r[h.indexOf('category')])) };
     const estado = en(/^(state|estado)$/), prod = en(/^(product|producto)$/), tipo = en(/^(type|tipo)$/), texto = en(/^(description|descripcion)$/); if (estado < 0 || prod < 0 || texto < 0) return null;
     return { b: 'Revolut', f: en(/started|inicio/) >= 0 ? en(/started|inicio/) : en(/date|fecha/), importe, comision: en(/^(fee|comision|tarifa)$/), divisa: en(/^(currency|divisa|moneda)$/), texto: [texto], mal: r => /revert|declin|fail|pend|cancel|rechaz|fallid|devuelt/.test(plano(r[estado])),
-      aparte: r => /exchange|cambio/.test(plano(r[tipo])) || /saving|ahorro|deposit|invest|inversion|pocket|hucha/.test(plano(r[prod])) || /top-?up by|recarga (de|con|mediante)|^(to|from|a|de) (pocket|hucha)|^pocket|exchanged to|cambiado a|investment account|cuenta de inversion/.test(plano(r[texto])) };
+      aparte: r => /exchange|cambio/.test(plano(r[tipo])) || /saving|ahorro|deposit|invest|inversion|pocket|hucha/.test(plano(r[prod])) || APARTE.test(plano(deRevolut(String(r[texto] ?? '')))) };
+  };
+  /* Revolut escribe lo mismo de varias formas; aquí queda el comercio o la persona. */
+  const deRevolut = t => t.replace(/^bizum purchase at:?\s+|^(return|refund|devoluci[oó]n):\s*/i, '').replace(/^bizum payment to:?\s+/i, 'Bizum a ').replace(/^bizum payment from:?\s+/i, 'Bizum de ').replace(/^(dinero añadido|money added) .*\bbizum\b.*/i, 'Bizum recibido').replace(/^una recarga de (apple|google) pay\b.*/i, (_, q) => `Recarga con ${q} Pay`);
+  const APARTE = /top-?up by|recarga (de|con|mediante)|^(dinero añadido|money added) |^(to|from|a|de) (pocket|hucha|ahorros|savings)|^pocket|cuenta remunerada|(exchanged|conversion) (to|a)\b|cambiado a|investment account|cuenta de inversion|flexible cash/;
+  /* El titular: el nombre que varias veces manda dinero a la cuenta y varias lo recibe de ella. Se pregunta antes de guardar. */
+  const PERSONA = [/^(?:pago|payment|transferencia|transfer) (?:de|from) (\S+ \S.*)/, /^(?:to|a|transferencia a|transfer to) (\S+ \S.*)/];
+  const persona = (m, r = PERSONA[m.i > 0 ? 0 : 1]) => plano(m.c).match(r)?.[1] || '';
+  const dueno = movs => {
+    const g = []; for (const m of movs) { const n = m.x ? '' : persona(m); if (!n) continue; let x = g.find(q => `${q.n} `.startsWith(`${n} `) || `${n} `.startsWith(`${q.n} `)); if (!x) g.push(x = { n, l: [] }); if (n.length > x.n.length) x.n = n; x.l.push(m); }
+    const x = g.filter(q => [1, -1].every(s => q.l.filter(m => m.i * s > 0).length >= 3)).sort((a, b) => b.l.length - a.l.length)[0]; if (!x) return null;
+    const [p, ...q] = x.n.split(' '), bizum = `${p} ${q.map(w => w[0]).join('')}`;
+    for (const m of movs) if (!m.x && (x.l.includes(m) || plano(m.c).replace(/^bizum (a|de) /, '').replace(/\./g, '') === bizum)) m.y = m.x = true;
+    return nombre(x.n.toUpperCase());
+  };
+  /* El «extracto consolidado» de Revolut: muchas tablas en un archivo. Solo cuentan las de movimientos, y su saldo dice si falta alguno. */
+  const consolidado = filas => {
+    const tablas = [], movs = []; let col = null, t = null, moneda = '', saltadas = 0, malas = 0;
+    for (const r of filas) {
+      const h = Array.from(r || [], plano), en = x => h.findIndex(y => x.test(y)), todas = x => h.map((y, i) => x.test(y) ? i : -1).filter(i => i >= 0), f = en(/^(fecha|date)$/);
+      if (f >= 0) { const c = { f, c: en(/^(descripcion|description)$/), k: en(/^(categoria|category)$/), i: todas(/^(entradas\/salidas|money in|in\/out)/), s: todas(/^(saldo|balance)$/) }; col = c.c >= 0 && c.k >= 0 && c.i.length && c.s.length ? c : null; if (col) tablas.push(t = []); continue; }
+      const z = h.find(Boolean); if (!z) continue; moneda = z.match(/\(([a-z]{3})\)$/)?.[1] || moneda; if (!col) continue;
+      const d = fecha(r[col.f]); if (!d) { col = null; continue; }
+      const euros = l => { const v = l.map(k => r[k]).find(x => typeof x === 'number' ? moneda === 'eur' : /€|eur/i.test(x)); return v === undefined ? null : numero(v); }, n = euros(col.i), s = euros(col.s); if (n === null) { saltadas++; continue; }
+      const c = deRevolut(String(r[col.c] ?? '').replace(/\s+/g, ' ').trim()) || 'Sin concepto'; t.push([n, s]);
+      if (n) movs.push({ f: d, i: n, c: c.slice(0, 140), d: '', ...((/^(cambio|exchange)/.test(h[col.k]) || APARTE.test(plano(c))) && { x: true }) });
+    }
+    if (!tablas.length) return null;
+    const falla = (l, a, b) => l.filter((x, i) => i && x[1] !== null && l[i - 1][1] !== null && Math.abs(l[i - 1][1] + l[i - a][0] * b - x[1]) > .006).length;
+    for (const l of tablas) malas += Math.min(falla(l, 0, 1), falla(l, 1, -1));
+    return { movs, saltadas, banco: 'Revolut', cuadra: !malas, malas, yo: dueno(movs) };
   };
   const decimal = v => typeof v === 'number' ? v : /^[-+]?\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? +v : numero(v);
   const movimientos = (filas, archivo = '') => {
-    let col, i = 0;
+    const todo = consolidado(filas); if (todo?.movs.length) return todo; let col, i = 0;
     for (; i < Math.min(filas.length, 60) && !col; i++) col = especial(filas[i] || []) || columnas(filas[i] || []);
     if (!col) return null;
     const banco = col.b || cualBanco(archivo) || cualBanco(filas.slice(0, i - 1).flat().join(' '));
@@ -86,9 +118,9 @@
         if (!r || !r.some(x => String(x ?? '').trim())) continue; if (col.mal?.(r)) continue;
         const f = fecha(String(r[col.f] ?? '').slice(0, 10)) || fecha(r[col.f]), n = decimal(r[col.importe]), q = col.comision >= 0 ? Math.abs(decimal(r[col.comision]) || 0) : 0, t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))], total = Math.round((n - q) * 100) / 100;
         if (!f || n === null || (col.divisa >= 0 && !/^(eur|€|)$/i.test(String(r[col.divisa] ?? '').trim()))) { saltadas++; continue; } if (!total) continue;
-        movs.push({ f, i: total, c: (t[0] || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140), ...(col.aparte(r) && { x: true }) });
+        movs.push({ f, i: total, c: ((col.b === 'Revolut' ? deRevolut(t[0] || '') : t[0]) || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140), ...(col.aparte(r) && { x: true }) });
       }
-      return { movs, saltadas, banco };
+      return { movs, saltadas, banco, ...(col.b === 'Revolut' && { yo: dueno(movs) }) };
     }
     const movs = []; let saltadas = 0;
     for (const r of filas.slice(i)) {
@@ -107,22 +139,22 @@
   const unir = (viejos, nuevos) => {
     const k = m => `${m.f}|${m.i}|${plano(m.c)}`, hay = new Map(), sale = viejos.map(m => ({ ...m }));
     for (const m of sale) hay.set(k(m), [...(hay.get(k(m)) || []), m]);
-    for (const m of nuevos) { const l = hay.get(k(m)) || [], n = l.findIndex(v => !v.b || !m.b || v.b === m.b); if (n >= 0) { if (m.b) l[n].b = m.b; l.splice(n, 1); } else sale.push(m); }
+    for (const m of nuevos) { const l = hay.get(k(m)) || [], n = l.findIndex(v => !v.b || !m.b || v.b === m.b); if (n >= 0) { if (m.b) l[n].b = m.b; if (m.x) l[n].x = true; l.splice(n, 1); } else sale.push(m); }
     return sale.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0);
   };
 
   /* ── A qué se va el dinero ── */
-  const CATS = { super: 'Supermercado', fuera: 'Comer fuera', transporte: 'Transporte', compras: 'Compras', ocio: 'Ocio', salud: 'Salud', casa: 'Casa y recibos', subs: 'Suscripciones', bizum: 'Bizum y transferencias', efectivo: 'Efectivo', otros: 'Otros', nada: 'No contar' };
+  const CATS = { super: 'Supermercado', fuera: 'Comer fuera', transporte: 'Transporte', compras: 'Compras', ocio: 'Ocio', salud: 'Salud y cuidado', casa: 'Casa y recibos', subs: 'Suscripciones', bizum: 'Bizum y transferencias', efectivo: 'Efectivo', otros: 'Otros', nada: 'No contar' };
   const REGLAS = [
     ['nada', /traspaso|entre (mis )?cuentas|liquidacion.*tarjeta/],
     ['subs', /netflix|spotify|\bhbo|disney|dazn|filmin|icloud|apple\.com|google (one|play|storage)|youtube|openai|chatgpt|claude\.ai|anthropic|prime video|amazon prime|audible|playstation|xbox|nintendo|patreon|dropbox|notion|adobe/],
-    ['fuera', /glovo|uber ?\*? ?eats|just ?eat|deliveroo|restaur|\bbar\b|cafe|cervec|pizz|burger|mcdonald|telepizza|kebab|sushi|taberna|asador|panader|pasteler|starbucks|100 montaditos|sandwich|parrilla|empanad|\bvips\b|goiko|heladeri|churreri/],
-    ['super', /mercadona|\blidl|carrefour|\baldi\b|consum\b|eroski|alcampo|ahorramas|gadis|froiz|\bdia\b|supermerc|hipercor|bonpreu|caprabo|mercado|fruteri|carniceri|\bbm\b|condis|\bspar\b/],
-    ['transporte', /renfe|ouigo|iryo|\buber\b|cabify|\bbolt\b|freenow|\btaxi|repsol|cepsa|moeve|\bbp\b|shell|galp|plenoil|ballenoil|gasolin|metro|\bemt\b|\btmb\b|autobus|\balsa\b|parking|aparcam|peaje|autopista|vueling|ryanair|iberia|blablacar/],
+    ['fuera', /glovo|uber ?\*? ?eats|just ?eat|deliveroo|restaur|\bbar\b|cafe|cervec|pizz|burger|mcdonald|telepizza|kebab|sushi|taberna|asador|panader|pasteler|starbucks|100 montaditos|sandwich|parrilla|empanad|burrito|\btaco|\bkfc\b|five guys|rodilla|foster.?s|tagliatella|\bginos\b|domino.?s|honest greens|santa gloria|cantina|\bkitchen\b|gastro|bodega|padaria|\bselecta\b|vending|\bvips\b|goiko|heladeri|churreri/],
+    ['super', /mercadona|\blidl|carrefour|\baldi\b|consum\b|eroski|alcampo|ahorramas|gadis|froiz|\bdia\b|supermerc|7.?eleven|hipercor|bonpreu|caprabo|mercado|fruteri|carniceri|\bbm\b|condis|\bspar\b/],
+    ['transporte', /renfe|ouigo|iryo|\buber\b|cabify|\bbolt\b|freenow|\btaxi|repsol|cepsa|moeve|\bbp\b|shell|galp|plenoil|ballenoil|gasolin|metro|\bemt\b|\btmb\b|autobus|\balsa\b|parking|aparcam|estacionam|easypark|telpark|\bfree2move|\bzity\b|wible|transportes|motorway|\bbrisa\b|via verde|\bora\b|licencia \d|peaje|autopista|vueling|ryanair|iberia|blablacar/],
     ['casa', /alquiler|hipoteca|comunidad (de )?prop|endesa|iberdrola|naturgy|holaluz|octopus|totalenergies|\bagua|canal de isabel|movistar|vodafone|orange|\bdigi\b|masmovil|pepephone|yoigo|\bo2\b|seguro|mapfre|\bibi\b/],
-    ['salud', /farmacia|clinica|dentist|dental|sanitas|adeslas|asisa|fisio|optica|hospital|gimnasio|\bgym|basic.?fit|mcfit/],
-    ['ocio', /cine|teatro|ticketmaster|entradas|\bsteam|fnac|booking|airbnb|hotel|museo|concierto|libreri|casa del libro/],
-    ['compras', /amazon|\bzara|\bikea|corte ingles|decathlon|primark|\bh&m|mango|leroy|aliexpress|shein|temu|vinted|media ?markt|pccomponentes|pull ?& ?bear|bershka/],
+    ['salud', /farmacia|peluquer|barber|clinica|dentist|dental|sanitas|adeslas|asisa|fisio|optica|hospital|gimnasio|\bgym|basic.?fit|mcfit/],
+    ['ocio', /cine|teatro|discoteca|karaoke|\bsala\b|eventim|\beventos\b|\bfever\b|camping|parques? de|ticketmaster|entradas|\bsteam|fnac|booking|airbnb|hotel|museo|concierto|libreri|casa del libro/],
+    ['compras', /amazon|\bzara|\bikea|corte ingles|decathlon|primark|\bh&m|mango|leroy|aliexpress|shein|temu|vinted|media ?markt|pccomponentes|pull ?& ?bear|bershka|apple store|\bbazar\b|souvenir|\bstore\b/],
     ['efectivo', /cajero|reintegro|efectivo|retirada/],
     ['bizum', /bizum|transferencia|transf\b/],
   ];
@@ -164,6 +196,9 @@
       const c = (sale.get(p.i.toFixed(2)) || []).filter(n => n.b !== p.b && !usados.has(n) && Math.abs(entre(n.f, p.f)) <= 4 && (pista(n) || (pista(p) && p.i >= 50))).sort((a, b) => Math.abs(entre(a.f, p.f)) - Math.abs(entre(b.f, p.f)))[0];
       if (c) { usados.add(c); c.cat = p.cat = 'nada'; c.entre = p.entre = true; }
     }
+    /* Si ya se sabe cómo se llama el titular, su nombre en otro banco también es él. */
+    const yo = [...new Set(l.filter(m => m.x).map(m => persona(m)).filter(Boolean))];
+    if (yo.length) for (const m of l) if (!Object.hasOwn(reglas, m.k) && m.cat !== 'nada' && yo.some(n => ` ${plano(`${m.c} ${m.d || ''}`)} `.replace(/[^a-z0-9ñ]+/g, ' ').includes(` ${n} `))) m.cat = 'nada';
     for (const m of l) if (m.x || (m.cat === 'nada' && !Object.hasOwn(reglas, m.k))) m.entre = true;
     return l;
   };
