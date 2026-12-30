@@ -61,11 +61,11 @@ test('aprende su dirección cuando entran por Tailscale, y solo entonces', async
   const con = (h, sin) => pide('/resumen', { sin, headers: { 'X-Forwarded-Host': h } }); await con('casa.tail1.ts.net', true); await con('malo.example.com'); await con('x.ts.net.example.com'); A.equal((await datos()).direccion, ''); await con('casa.tail1.ts.net'); A.equal((await datos()).direccion, 'https://casa.tail1.ts.net');
 });
 test('lo guardado se vuelve a leer igual al reiniciar', async () => {
-  await diario([`${hoy()} 01:00 | Banco Has recibido un Bizum de 15,50 € de Luis Pérez`, `${hoy()} 01:01 | 54,60 € | Abono Transportes`, `${hoy()} 01:02 | Sueño 23:40-07:10 · Pasos 8.312`, `${hoy()} 01:03 | Llego a Trabajo`, `${hoy()} 01:04 | Banco Compra de 9 € en Casa en Ruinas`, `${hoy()} 01:05 | Sueño 7,25`].join('\n'));
+  await diario([`${hoy()} 01:00 | Banco Has recibido un Bizum de 15,50 € de Luis Pérez`, `${hoy()} 01:01 | 54,60 € | Abono Transportes`, `${hoy()} 01:02 | Sueño 23:40-07:10 · Pasos 8.312`, `${hoy()} 01:03 | Llego a Trabajo`, `${hoy()} 01:04 | Banco Compra de 9 € en Casa en Ruinas`, `${hoy()} 01:05 | Sueño 7,25`, `${hoy()} 01:06 | Banco Revolut 💸 Paid €8.25 at Pin y Pon`, `${hoy()} 01:07 | Banco Trade Republic You received €70.00 from Ana`].join('\n'));
   const a = (await datos()).apuntes; await para(); await arranca(); A.deepEqual((await datos()).apuntes, a); A.equal(await diario(fs.readFileSync(path.join(dir, 'diario.txt'), 'utf8')), 'Nada nuevo.');
 });
 test('no guarda claves; lo que no entiende lo enseña', async () => {
-  await diario('Tu código es 482910\nCosa rara'); const d = await datos(); A.deepEqual(d.dudas, ['Cosa rara']); for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) A.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('482910'), f);
+  await diario(`Tu código es 482910\nCosa rara\n${hoy()} 02:00 | Banco Revolut Your code is 482910 to pay €20.00 at Zara\n${hoy()} 02:01 | Banco Revolut Your payment of €20.00 was declined`); const d = await datos(); A.deepEqual(d.dudas, ['Cosa rara']); for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) A.ok(!fs.readFileSync(path.join(dir, f), 'utf8').includes('482910'), f);
   await pon({ sinDudas: true }); A.deepEqual((await datos()).dudas, []);
 });
 test('guarda extracto y reglas, y rechaza lo que no lo es', async () => {

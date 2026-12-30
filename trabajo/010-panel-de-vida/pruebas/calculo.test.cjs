@@ -141,3 +141,15 @@ test('extracto en PDF de Trade Republic: todas las filas y el saldo cuadra', { s
   const iban = p.map(l => l.map(q => q.t.includes('Incoming transfer') ? { ...q, t: 'Ingreso aceptado: ES0000000000000000000000 a DE00000000000000000000' } : q)); A.equal(ExtractoPdf.leer(iban).movs[0].c, 'Ingreso aceptado');
   const falta = p.map(l => l.filter(q => Math.abs(q.y - p[0].find(z => z.t.includes('PANADERIA')).y) > 6 || l !== p[0])); A.equal(ExtractoPdf.leer(falta).cuadra, false); A.equal(ExtractoPdf.leer([[{ t: 'Otra cosa', x: 1, y: 1, w: 9, h: 8 }]]), null);
 });
+test('avisos de Revolut y Trade Republic, también en inglés', () => {
+  const b = t => V.diario(`30 Dec 2026 at 21:05| Banco Revolut ${t}`), si = (t, i, c) => { const a = b(t).apuntes; A.deepEqual([a.length, a[0]?.i, a[0]?.c, a[0]?.b, a[0]?.h], [1, i, c, 'Revolut', '21:05'], t); }, no = t => { const r = b(t); A.deepEqual([r.apuntes.length, r.mal.length], [0, 0], t); };
+  si('Revolut| Paid €12.50 at Mercadona', -12.5, 'Mercadona'); si('💳 Mercadona| Paid €1,250.00', -1250, 'Mercadona'); si('Mercadona\n-€12.50 · Balance: €340.10', -12.5, 'Mercadona'); si('Has pagado 12,50 € en Bar Ñ. Saldo: 340,10 €', -12.5, 'Bar Ñ'); si('Refund of €9.99 from Zara', 9.99, 'Zara'); si('| You spent €4.20 at Amazon.es. Balance: €1,336.10', -4.2, 'Amazon.es');
+  si('You received €50.00 from Ana', 50, 'Transferencia de Ana'); si('Has enviado 20,00 € a Ana', -20, 'Transferencia a Ana');
+  for (const t of ['Your code is 123456 for a payment of €20.00', 'Your payment of €20.00 at Zara was declined', 'Confirm your payment of €20.00 at Zara', 'You topped up €100.00', 'Get €20 when you invite a friend', 'Tu plan de inversión se ha ejecutado: 50,00 € en MSCI World', 'Your monthly budget: you have spent €320.00 of €500.00', '| ']) no(t);
+  A.equal(b('Paid £10.00 at Pub').mal.length, 1); A.equal(b('3 new messages €').apuntes.length, 0);
+});
+test('un traspaso entre tus bancos visto por sus avisos no es gasto, y el pago con aviso doble cuenta una vez', () => {
+  const l = V.diario('30 Dec 2026 at 10:00| Banco Trade Republic You sent €100.00 to Persona Inventada\n30 Dec 2026 at 10:01| Banco Revolut You received €100.00 from Persona Inventada\n30 Dec 2026 at 12:00| 12,50 €| Mercadona\n30 Dec 2026 at 12:01| Banco Revolut Paid €12.50 at MERCADONA MADRID\n30 Dec 2026 at 13:00| Banco Revolut Paid €30.00 at Zara.com').apuntes, r = V.conciliar([], l), P = M.preparar(r.l, {});
+  A.deepEqual(P.l.filter(m => m.cat !== 'nada').map(m => [m.i, m.c]), [[-12.5, 'Mercadona'], [-30, 'Zara.com']]); A.equal(P.l.filter(m => m.entre).length, 2);
+  const x = V.conciliar([{ f: '2026-12-31', i: -30, c: 'OTRA TIENDA', d: '', b: 'imagin' }], l); A.equal(x.casados, 0); A.equal(V.conciliar([{ f: '2026-12-31', i: -30, c: 'ZARA', d: '', b: 'Revolut' }], l).casados, 1);
+});

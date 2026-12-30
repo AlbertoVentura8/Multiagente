@@ -80,7 +80,7 @@ Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de t
 | | Llega solo | Con qué |
 |---|---|---|
 | Pagos con el iPhone en tiendas | Sí, al momento | Automatización de Apple Pay |
-| Bizum, recibos y compras por internet | Solo si tu banco avisa con notificaciones y tienes iOS 27 | Automatización de notificaciones |
+| Bizum, recibos y compras por internet | Sí, si la app del banco avisa y tienes iOS 27. Una automatización por banco | Automatización de notificaciones |
 | Agenda | Sí, cada 15 minutos | Dirección secreta del calendario |
 | Pasos y sueño | Sí, al abrir una app por la mañana | Automatización de Salud |
 | Lo que se escape de lo anterior | No: hay que traer un extracto de vez en cuando | Conexiones, Elegir archivos |

@@ -35,11 +35,11 @@ const apunta = (texto, archivo = false, miradas = 0) => { /* en el archivo cada 
   const otros = todos.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
   const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
   if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
-  const raros = mal.filter(x => !/c[oó]digo|clave|contrase|\bpin\b|token/i.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
+  const raros = mal.filter(x => !V.CALLA.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
   return { nuevos, raros };
 };
 const dec = n => String(Math.abs(n).toFixed(2)).replace('.', ',');
-const renglon = a => `${a.f}${a.h ? ` ${a.h}` : ''} | ${a.k === 'pago' ? `${a.banco ? 'Banco ' : ''}${a.i > 0 ? 'Has recibido ' : ''}${dec(a.i)} € | ${a.c}` : a.k === 'sitio' ? `${a.va ? 'Llego a' : 'Salgo de'} ${a.s}` : [a.de ? `Sueño ${a.de}-${a.a}` : a.sue ? `Sueño ${String(a.sue).replace('.', ',')}` : '', a.pas !== undefined ? `Pasos ${a.pas}` : '', a.pul ? `Pulso ${a.pul}` : '', a.ent ? `Entreno ${a.ent}` : ''].filter(Boolean).join(' · ')}\n`;
+const renglon = a => `${a.f}${a.h ? ` ${a.h}` : ''} | ${a.k === 'pago' ? `${a.banco ? `Banco ${a.b ? `${a.b}: ` : ''}` : ''}${a.i > 0 ? 'Has recibido ' : ''}${dec(a.i)} € | ${a.c}` : a.k === 'sitio' ? `${a.va ? 'Llego a' : 'Salgo de'} ${a.s}` : [a.de ? `Sueño ${a.de}-${a.a}` : a.sue ? `Sueño ${String(a.sue).replace('.', ',')}` : '', a.pas !== undefined ? `Pasos ${a.pas}` : '', a.pul ? `Pulso ${a.pul}` : '', a.ent ? `Entreno ${a.ent}` : ''].filter(Boolean).join(' · ')}\n`;
 
 /* ── Fuera de casa solo se pide el calendario y el tiempo ── */
 /* Muchos antivirus de Windows revisan la conexión con un certificado propio: Node solo se fía de él si se le dice que use los del sistema. */

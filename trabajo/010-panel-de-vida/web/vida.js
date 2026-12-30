@@ -20,10 +20,23 @@
     const hh = h[6] ? +h[4] % 12 + (/p/i.test(h[6]) ? 12 : 0) : +h[4];
     return { f: ff, h: h[4] && hh < 24 && +h[5] < 60 ? `${p2(hh)}:${h[5]}` : '', resto: t.slice(r[0].length).replace(/^\s*[|·;,–-]\s*/, '') };
   };
-  const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`, DIN = new RegExp(String.raw`([-−]\s?)?(?:€\s?(${NUM})|(${NUM})\s?(?:€|euros?\b|eur\b))`, 'gi');
+  const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?`, DIN = new RegExp(String.raw`([-−]\s?)?(?:(?:€\s?|\beur\s)(${NUM})|(${NUM})\s?(?:€|euros?\b|eur\b))`, 'gi');
   const MILES = /€\s?([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?(?![\d.,]*\d)|(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?\s?€/g; /* miles escritos a la inglesa */
-  const CALLA = /c[oó]digo|\bclave|contrase|\bpin\b|\botp\b|token/i, FALLO = /rechazad|denegad|cancelad|anulad|no se ha podido|no autorizad|fallid|insuficiente/i;
-  const ENTRA = /has recibido|recibido|te ha(n)? (enviado|hecho|pagado|devuelto)|ingreso|abono|devoluci|reembols|n[oó]mina/i;
+  const CALLA = /c[oó]digo|\bclave|contrase|\bpin\b|\botp\b|token|\bcode\b|pass(code|word)|verification/i, FALLO = /rechazad|denegad|cancelad|anulad|no se ha podido|no autorizad|fallid|insuficiente|declined|rejected|unsuccessful|cancell?ed|(did ?n.t|could ?n.t|not) (go through|enough)|insufficient|\bfailed\b/i;
+  const ENTRA = /has recibido|recibido|te ha(n)? (enviado|hecho|pagado|devuelto)|ingreso|abono|devoluci|reembols|n[oó]mina|has ganado|\breceived\b|sent you|\brefund|you.{0,4} earned|interest|salary/i;
+  /* Avisos de la app del banco que hablan de dinero sin que se haya gastado: confirmaciones, límites, anuncios, inversiones y dinero que solo cambia de sitio. */
+  const PIDE = /\bconfirm (your|this|the|it|a)\b|\bconfirma (el|la|tu|este|que|si)\b|\b(approve|authori[sz]e|verify)\b|aprueba|autoriza (el|la|tu|este)\b|verifica|budget|presupuesto|\b(weekly|monthly|daily) spend|gasto (semanal|mensual|diario)|\blimite? (de gasto|semanal|mensual)|spending limit/;
+  const HECHO = /\b(you(.ve)? )?(paid|spent) (€|eur|\d)|has (pagado|gastado) (€|\d)|(pagaste|gastaste) (€|\d)|(compra|pago) (de|por) (€|\d)/;
+  const APARTE = /upcoming|proxim[oa]s? (pago|cargo|recibo)|will be (charged|taken|debited)|se (te )?(cobrara|cargara)|scheduled|programad|reminder|recordatorio|tomorrow|\bmanana\b|\binvit[ea]|\brefer\b|\bget (up to )?€|\bwin\b|\bgana (hasta )?(€|\d)|consigue|sorteo|\boffer|\boferta|discount|descuento|savings plan|plan de (inversion|ahorro)|\b(buy|sell|limit|market) order|order to (buy|sell)|orden de (compra|venta)|executed|ejecutad|round.?up|redondeo|saveback|topped up|top-?up|recargad|recarga (de|con)|exchanged|cambiado|requested|te (ha )?pid(e|io|ido)|solicita|price alert|alerta de precio/;
+  const callado = t => { const p = plano(t); return CALLA.test(t) || FALLO.test(t) || PIDE.test(p) || (!HECHO.test(p) && APARTE.test(p)); };
+  const VACIO = /^(revolut|trade republic|nuev[oa]s? (movimiento|pago|compra|cargo)|new (transaction|payment)|movimiento|transaccion|transaction|tarjeta|card|dinero|money|transferencia|transfer|saldo.*|balance.*|your .*|tu .*)?$/;
+  const deBanco = (t, a, b) => {
+    const pule = s => titulo(s.replace(/[\p{Extended_Pictographic}\ufe0f]/gu, ' ').replace(/(\.\s|\.$|[;|·]).*/, '').replace(/\s+(con (tu|la|el)|with|using|desde|el d[ií]a|el \d+|a las|on \d|mediante|tarjeta|saldo|disponible|balance|your|was|has been|completed|completad[oa]|tu saldo)\b.*/i, ''));
+    const verbos = s => s.replace(/\b(you.ve|you|has|have|been|paid|spent|sent( you)?|received|te ha(n)? (enviado|hecho|pagado)|enviad[oa]|recibid[oa]|pagaste|gastaste|pagado|gastado|un |una |pago( con tarjeta)?|compra|card payment|payment|direct debit|cargo|of|for|a|de|por)\b/gi, ' ');
+    const r = t.slice(b).match(/^\s*(?:paid|spent|sent|received|pagad\w*|gastad\w*|enviad\w*|recibid\w*)?\s*(?:en|a|de|para|at|to|from|in|by|por)\s+(.+)/i); let n = r ? pule(r[1]) : '';
+    for (const s of [...t.slice(0, a).split(/[|·]/), ...t.slice(b).split(/[|·]/)]) { if (n && !VACIO.test(plano(n))) break; n = pule(verbos(s)); }
+    return VACIO.test(plano(n)) ? '' : n;
+  };
   const SUYO = new RegExp(String.raw`^(?:banco\s+)?(?:has recibido\s+)?[-−]?\s?(?:€\s?)?(?:${NUM})\s?(?:€|euros?|eur)?\s*[|·]`, 'i');
   const titulo = s => s.replace(/\s+/g, ' ').replace(/^[\s·|:,.;–-]+|[\s·|:,.;–-]+$/g, '').slice(0, 80);
   const comercio = (t, a, b) => {
@@ -33,15 +46,18 @@
     const libre = titulo(tras.replace(/^\s*(eur\w*|€)/i, '')) || titulo(ante.replace(/(compra|pago|cargo|importe|de|por|un|una)\s*$/gi, ''));
     return libre.split(/\s[|·]\s|\bsaldo\b/i)[0].trim();
   };
+  /* «Banco Revolut: …» es un aviso de esa app; «Banco …», el de una sin decir cuál. */
+  const prefijo = t => { if (!/^banco\b/i.test(t)) return { t, banco: false, b: '' }; t = t.replace(/^banco\b[\s:|·-]*/i, ''); const b = Object.keys(M.BANCOS).find(k => plano(t).startsWith(plano(k)) && !/^[a-z0-9]/.test(plano(t).slice(k.length))) || ''; return { t: b ? t.slice(b.length).replace(/^[\s:|·-]+/, '') : t, banco: true, b }; };
   /* Devuelve un apunte, o null si no se entiende. Los avisos con claves no se guardan nunca. */
   const linea = (texto, cuando = {}) => {
     let t = String(texto ?? '').replace(/[\u00a0\u202f]/g, ' ').replace(MILES, (x, a, b, c, d) => (a || c).replace(/,/g, '') + (b || d || '').replace('.', ',') + ' €').trim(); if (!t) return null;
     const s = sello(t), f = s?.f || cuando.f, h = s?.h || cuando.h || ''; if (s) t = s.resto; if (!f || !t) return null;
-    const suyo = SUYO.test(t); if (!suyo && CALLA.test(t)) return null; /* «12,40 € | Pin y Pon» es una tienda, no un PIN */
+    const q = prefijo(t), { banco, b } = q; t = q.t; if (!t) return null;
+    const suyo = SUYO.test(t); if (!suyo && (banco ? callado(t) : CALLA.test(t))) return null; /* «12,40 € | Pin y Pon» es una tienda, no un PIN */
     let r; const p = plano(t);
     if ((r = p.match(/^(llego|he llegado|llegada|entro|entrada)\s+(?:a|al|en)\s+(?:la |el )?(.+)/)) || (r = p.match(/^(salgo|he salido|salida|me voy)\s+(?:de|del)\s+(?:la |el )?(.+)/))) { const n = t.slice(-r[2].length).trim(); return h ? { k: 'sitio', f, h, va: /^(llego|he ll|llegada|entr)/.test(r[1]), s: n[0].toUpperCase() + n.slice(1, 40) } : null; }
-    const banco = /^banco\b[\s:|·-]*/i.test(t); if (banco) t = t.replace(/^banco\b[\s:|·-]*/i, '');
-    DIN.lastIndex = 0; let d; while ((d = DIN.exec(t))) if (!/(saldo|disponible|l[ií]mite)[^.€]{0,25}$/i.test(t.slice(0, d.index))) break;
+    DIN.lastIndex = 0; let d; while ((d = DIN.exec(t))) if (!/(saldo|disponible|l[ií]mite|balance|available|remaining)[^.€]{0,25}$/i.test(t.slice(0, d.index))) break;
+    if (!d && banco && !suyo) return null; /* un aviso sin euros no es un pago: «3 mensajes nuevos» */
     if (!d) {
       const v = {}; let x;
       if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
@@ -56,11 +72,14 @@
     }
     if (!suyo && FALLO.test(t)) return null;
     const n = numero(d[2] || d[3]); if (!(n > 0 && n < 100000)) return null;
-    return { k: 'pago', f, h, i: ENTRA.test(t.slice(0, d.index)) || /^\s*(recibid|devuelt|de devoluci)/i.test(t.slice(d.index + d[0].length)) ? n : -n, c: comercio(t, d.index, d.index + d[0].length) || 'Pago', ...(banco && { banco }) };
+    const fin = d.index + d[0].length, i = ENTRA.test(t.slice(0, d.index)) || /^\s*(recibid|devuelt|de devoluci|received|refunded)/i.test(t.slice(fin)) ? n : -n; let c;
+    if (banco && !suyo && !/bizum/.test(p)) { c = deBanco(t, d.index, fin); if (/\b(sent|received|enviad[oa]|recibid[oa]|transfer)/.test(p) && !/refund|reembols|devoluci|interest|interes|nomina|salary/.test(p)) c = `Transferencia ${i > 0 ? 'de' : 'a'} ${c || 'otra cuenta'}`; else if (!c && !HECHO.test(p)) return null; } else c = comercio(t, d.index, fin);
+    return { k: 'pago', f, h, i, c: c || 'Pago', ...(banco && { banco }), ...(b && { b }) };
   };
   const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
-  const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,]/.test(sello(t)?.resto ?? t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
-  const diario = (texto, cuando) => { const sale = [], mal = []; for (const l of String(texto).split(/\r?\n/)) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(prefijo(sello(t)?.resto ?? t).t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
+  /* El aviso de un banco puede traer varias líneas: la fecha solo va en la primera. */
+  const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && sello(u) && !sello(x)) l[l.length - 1] += ` | ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
   const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
 
   /* ── Pagos al momento y extracto: el mismo gasto no cuenta dos veces ── */
@@ -72,9 +91,9 @@
     for (const m of l) { const k = Math.abs(m.i).toFixed(2) + (m.i < 0); por.set(k, [...(por.get(k) || []), m]); }
     let casados = 0, sueltos = 0;
     for (const a of vivos) {
-      const c = (por.get(Math.abs(a.i).toFixed(2) + (a.i < 0)) || []).filter(m => !m.vivo && entre(a.f, m.f) >= -1 && entre(a.f, m.f) <= 5).sort((x, y) => Math.abs(entre(a.f, x.f)) - Math.abs(entre(a.f, y.f)))[0];
+      const c = (por.get(Math.abs(a.i).toFixed(2) + (a.i < 0)) || []).filter(m => !m.vivo && !(a.b && m.b && a.b !== m.b) && entre(a.f, m.f) >= -1 && entre(a.f, m.f) <= 5).sort((x, y) => Math.abs(entre(a.f, x.f)) - Math.abs(entre(a.f, y.f)))[0];
       if (c) { c.vivo = true; c.h = a.h; c.f = a.f; c.banco = c.c; casados++; }
-      else { if (desde && a.f >= desde && a.f <= mas(hasta, -5)) sueltos++; l.push({ f: a.f, h: a.h, i: a.i, c: a.c, d: '', vivo: true, solo: true, id: huella(a) }); }
+      else { if (desde && a.f >= desde && a.f <= mas(hasta, -5)) sueltos++; l.push({ f: a.f, h: a.h, i: a.i, c: a.c, d: '', vivo: true, solo: true, id: huella(a), ...(a.b && { b: a.b }) }); }
     }
     return { l: l.sort((a, b) => a.f + (a.h || '') < b.f + (b.h || '') ? -1 : 1), hastaBanco: hasta, casados, sueltos, vivos: vivos.length };
   };
@@ -234,5 +253,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);
