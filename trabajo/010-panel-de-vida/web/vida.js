@@ -74,7 +74,7 @@
     for (const a of vivos) {
       const c = (por.get(Math.abs(a.i).toFixed(2) + (a.i < 0)) || []).filter(m => !m.vivo && entre(a.f, m.f) >= -1 && entre(a.f, m.f) <= 5).sort((x, y) => Math.abs(entre(a.f, x.f)) - Math.abs(entre(a.f, y.f)))[0];
       if (c) { c.vivo = true; c.h = a.h; c.f = a.f; c.banco = c.c; casados++; }
-      else { if (desde && a.f >= desde && a.f <= mas(hasta, -5)) sueltos++; l.push({ f: a.f, h: a.h, i: a.i, c: a.c, d: '', vivo: true, solo: true }); }
+      else { if (desde && a.f >= desde && a.f <= mas(hasta, -5)) sueltos++; l.push({ f: a.f, h: a.h, i: a.i, c: a.c, d: '', vivo: true, solo: true, id: huella(a) }); }
     }
     return { l: l.sort((a, b) => a.f + (a.h || '') < b.f + (b.h || '') ? -1 : 1), hastaBanco: hasta, casados, sueltos, vivos: vivos.length };
   };

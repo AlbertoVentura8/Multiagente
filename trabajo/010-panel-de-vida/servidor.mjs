@@ -20,8 +20,8 @@ const CLAVE = fs.readFileSync(en('clave'), 'utf8').trim(), firma = crypto.create
 
 const APARATO = (() => { try { return /raspberry/i.test(fs.readFileSync('/proc/device-tree/model', 'utf8')) ? 'raspberry' : 'ordenador'; } catch { return 'ordenador'; } })();
 const ahora = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return { f: M.iso(d), h: `${p(d.getHours())}:${p(d.getMinutes())}` }; };
-const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
-let apuntes = fs.existsSync(en('diario.txt')) ? V.juntar([], V.diario(fs.readFileSync(en('diario.txt'), 'utf8')).apuntes) : [];
+const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', quitados: [], ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
+let apuntes = fs.existsSync(en('diario.txt')) ? V.juntar([], V.diario(fs.readFileSync(en('diario.txt'), 'utf8')).apuntes) : []; const sinQuitados = () => { const q = new Set(panel.quitados.map(V.huella)); if (q.size) apuntes = apuntes.filter(a => !q.has(V.huella(a))); }; sinQuitados();
 let evs = lee('calendario.json', []), tiempo = lee('tiempo.json', {}), estado = lee('estado.json', {}), version = Date.now();
 const cambia = () => { version = Math.max(version + 1, Date.now()); }, guardaPanel = () => { escribe('panel.json', JSON.stringify(panel)); cambia(); };
 const todo = () => ({ movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiempo });
@@ -31,8 +31,8 @@ const todo = () => ({ movs: panel.movs, reglas: panel.reglas, apuntes, evs, tiem
 let delArchivo = new Set(); const minuto = a => Date.parse(`${a.f}T${a.h}Z`) / 6e4, tienda = a => /^(pago|sin nombre)$/i.test(a.c) ? '' : M.plano(a.c);
 const mismo = (a, b) => a.k === 'pago' && b.k === 'pago' && a.h && b.h && a.i === b.i && !a.banco && !b.banco && Math.abs(minuto(a) - minuto(b)) <= 3 && (tienda(a).startsWith(tienda(b)) || tienda(b).startsWith(tienda(a)));
 const apunta = (texto, archivo = false, miradas = 0) => { /* en el archivo cada línea lleva su fecha: sin ella no vale, porque se lee muchas veces */
-  const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(texto.split(/\r?\n/).slice(miradas).join('\n')).mal : m, ya = new Set(apuntes.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
-  const otros = apuntes.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
+  const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(texto.split(/\r?\n/).slice(miradas).join('\n')).mal : m, todos = [...apuntes, ...panel.quitados], ya = new Set(todos.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
+  const otros = todos.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
   const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
   if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
   const raros = mal.filter(x => !/c[oó]digo|clave|contrase|\bpin\b|token/i.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
@@ -112,6 +112,8 @@ const cambiaPanel = j => {
   if (j.masCalendario !== undefined) { let u; try { u = new URL(String(j.masCalendario).trim().replace(/^webcal:/i, 'https:')); } catch { throw malo('Eso no es una dirección.'); } if (u.protocol !== 'https:' && !process.env.PANEL_PRUEBA) throw malo('La dirección tiene que empezar por https.'); if (u.hostname === 'calendar.google.com' && !/\.ics$/.test(u.pathname)) throw malo('Esa es la página del calendario, no su dirección secreta. La buena termina en basic.ics.'); if (!panel.calendarios.some(c => c.url === u.href)) panel.calendarios.push({ url: u.href }); }
   if (j.menosCalendario !== undefined) panel.calendarios.splice(+j.menosCalendario, 1);
   if (j.sinDudas) { dudas.length = 0; escribe('dudas.json', '[]'); }
+  if (j.quita !== undefined) { const a = apuntes.find(x => x.k === 'pago' && V.huella(x) === j.quita); if (!a) throw malo('Ese pago ya no está.'); panel.quitados.push(a); sinQuitados(); } /* sigue en el diario, pero no cuenta ni vuelve a entrar */
+  if (j.repon !== undefined) { const n = panel.quitados.findIndex(x => V.huella(x) === j.repon); if (n < 0) throw malo('Ese pago ya no está.'); apuntes = V.juntar(apuntes, panel.quitados.splice(n, 1)); }
   if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
   guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined || j.otraVez) return ronda();
 };
