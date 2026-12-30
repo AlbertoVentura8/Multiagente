@@ -63,7 +63,7 @@ const cielo = async () => {
 /* Una copia limpia en gastos.csv, para abrirla con Excel o Power BI. Si está abierta en otro programa, Windows no deja cambiarla: se intenta al minuto siguiente. */
 let escrita = 0; const limpio = () => { if (escrita === version) return; const v = version; try { escribe('gastos.csv', V.hojaCsv(todo(), ahora().f)); escrita = v; } catch { fs.rmSync(en(`gastos.csv.${process.pid}.tmp`), { force: true }); } };
 /* ── El archivo del iPhone en iCloud: guarda los pagos aunque este ordenador esté apagado. iCloud lo trae aquí y se mira cada minuto. ── */
-const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? [path.join(os.homedir(), 'iCloudDrive')] : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
+const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? ['iCloudDrive', 'iCloud Drive'].map(n => path.join(os.homedir(), n)) : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
 const nube = { hay: false, carpeta: false, mirado: '', error: '' }; let ruta = '', marca = '', mirando = false;
 const busca = async (d, hondo = 3) => { let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return []; } const sale = l.filter(x => x.isFile() && /^diario\.txt$/i.test(x.name)).map(x => path.join(d, x.name)); if (hondo) for (const x of l.slice(0, 500)) if (x.isDirectory()) sale.push(...await busca(path.join(d, x.name), hondo - 1)); return sale; };
 const archivo = async () => {
