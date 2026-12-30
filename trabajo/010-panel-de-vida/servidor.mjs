@@ -33,9 +33,11 @@ const mismo = (a, b) => a.k === 'pago' && b.k === 'pago' && a.h && b.h && a.i ==
 const apunta = (texto, archivo = false, miradas = 0) => { /* en el archivo cada línea lleva su fecha: sin ella no vale, porque se lee muchas veces */
   const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(texto.split(/\r?\n/).slice(miradas).join('\n')).mal : m, todos = [...apuntes, ...panel.quitados], ya = new Set(todos.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
   const otros = todos.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
-  const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
+  const vivos = new Set(V.ultimos(V.enOrden([...todos, ...l])).map(V.huella)); /* de Salud solo entra lo que cambia el día */
+  const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k) || !vivos.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
   if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
-  const raros = mal.filter(x => !V.CALLA.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
+  const vacio = [...texto.matchAll(/^(.*)\|\s*sue(?:ñ|n\u0303)o\s*$/gim)].at(-1), sinSueno = vacio && V.sello(vacio[1])?.f; if (sinSueno && sinSueno > (estado.sinSueno || '')) { estado.sinSueno = sinSueno; escribe('estado.json', JSON.stringify(estado)); cambia(); }
+  const forma = x => /\b(pasos|count|steps)\b|sue[ñn]/i.test(x) ? x.replace(/[\d.,:]+/g, '') : x, raros = [...new Map(mal.filter(x => !V.CALLA.test(x) && !dudas.includes(x.slice(0, 200))).map(x => [forma(x.slice(0, 200)), x])).values()]; if (raros.length) { /* lo mismo cada vez que se abre una app: basta la última */ for (let i = dudas.length; i--;) if (raros.some(x => forma(x.slice(0, 200)) === forma(dudas[i]))) dudas.splice(i, 1); dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
   return { nuevos, raros };
 };
 const dec = n => String(Math.abs(n).toFixed(2)).replace('.', ',');

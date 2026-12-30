@@ -82,7 +82,7 @@ Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de t
 | Pagos con el iPhone en tiendas | Sí, al momento | Automatización de Apple Pay |
 | Bizum, recibos y compras por internet | Sí, si la app del banco avisa y tienes iOS 27. Una automatización por banco | Automatización de notificaciones |
 | Agenda | Sí. Con el panel abierto se mira cada minuto; al abrirlo, en el acto; cerrado, cada cinco | Dirección secreta del calendario |
-| Pasos y sueño | Sí, al abrir una app por la mañana | Automatización de Salud |
+| Pasos y sueño | Sí, cada vez que abres una app que elijas. Lo que andes después de la última vez no se cuenta | Automatización de Salud |
 | Lo que se escape de lo anterior | No: hay que traer un extracto de vez en cuando | Conexiones, Elegir archivos |
 
 Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y cuenta una sola vez.

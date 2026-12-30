@@ -307,3 +307,14 @@ test('pasos de ayer se apuntan en ayer, y el sueño vale en horas y minutos', ()
   const j = V.linea('2026-12-30 08:10 | Sueño 7,25 · Pasos 8.312'); A.deepEqual([j.sue, j.pas], [7.25, 8312]); const k = V.linea('2026-12-30 08:10 | Sueño 7:15 Pasos 8312'); A.deepEqual([k.sue, k.pas], [7.25, 8312]);
   const d = V.diario('30 Dec 2026 at 08:10| Sueño 0:45:00\n1:15:00\n5:00:00\n30 Dec 2026 at 08:11| Pasos ayer 900\ncosa rara'); A.deepEqual(d.apuntes.map(x => x.sue ?? x.pas), [7, 900]); A.deepEqual(d.mal, ['cosa rara']);
 });
+
+test('Salud muchas veces al día: los pasos no acaban como pago, los días no se mezclan y el sueño de madrugada no cuenta', () => {
+  const S = '31 Dec 2026 at 09:10', d = t => V.diario(`${S}| ${t}`), pas = t => d(t).apuntes.map(a => [a.k, a.f, a.pas]);
+  for (const t of ['8432 count', '8,432 count', '8.432 recuentos', '8432 steps']) A.deepEqual(pas(t), [['salud', '2026-12-31', 8432]], t); A.deepEqual(d('8432,00 € | count').apuntes, []); A.deepEqual(d('3,50 € | Count Coffee').apuntes.map(a => a.c), ['Count Coffee']);
+  for (const t of ['Pasos 7900 count\n120 count', '7900 count\n120 count', 'Pasos ayer 7900 count\n120 count']) { const r = V.diario(`${S}| ${t}\n${S}| 5,00 € | Bar`); A.deepEqual(r.apuntes.map(a => a.i), [-5], t); A.equal(r.mal.length, 1, t); }
+  for (const t of ['Pasos ', 'Pasos ayer', 'Sueño ', 'Suen\u0303o', '']) A.deepEqual(d(t), { apuntes: [], mal: [] }, t);
+  const a = (h, o, f = '2026-12-31') => ({ k: 'salud', f, h, ...o }), dia = l => V.salud(V.juntar([], l), '2026-12-31');
+  A.deepEqual(dia([a('00:45', { sue: 6.4 }), a('07:40', { sue: 7.2 }), a('13:00', { sue: 7.2 }), a('20:30', { sue: 7.2 }), a('23:50', { sue: 6.9 })]), { sue: 7.2, visto: '07:40' }); A.deepEqual(dia([a('05:10', { sue: 4.9 }), a('08:00', { sue: 7.5 })]), { sue: 7.5, visto: '08:00' }); A.deepEqual(dia([a('00:45', { sue: 6.4 })]), {}); A.equal(dia([a('22:00', { sue: 7 })]).sue, 7);
+  A.equal(dia([a('10:00', { pas: 900 }), a('23:10', { pas: 9100 }), a('08:00', { pas: 9800 })]).pas, 9800, 'vale el mayor');
+  const mil = V.juntar([], Array.from({ length: 900 }, (_, i) => a(V.hm(300 + i), { pas: i * 9 })).concat(Array.from({ length: 900 }, (_, i) => a(V.hm(300 + i), { sue: 7.2 })))); A.ok(mil.length <= 3, `quedan ${mil.length}`); A.deepEqual(V.juntar(mil, mil), mil);
+});

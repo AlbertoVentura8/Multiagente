@@ -53,6 +53,7 @@
     let t = String(texto ?? '').replace(/[\u00a0\u202f]/g, ' ').replace(MILES, (x, a, b, c, d) => (a || c).replace(/,/g, '') + (b || d || '').replace('.', ',') + ' €').trim(); if (!t) return null;
     const s = sello(t), f = s?.f || cuando.f, h = s?.h || cuando.h || ''; if (s) t = s.resto; if (!f || !t) return null;
     const q = prefijo(t), { banco, b } = q; t = q.t; if (!t) return null;
+    if (!banco) { const n = plano(t).match(/^[|\s]*(\d[\d.,]*)\s*(€?)[\s|]*(?:count|steps|recuentos?)((?: \+ [\d.,]+ *[a-z]*)*)$/); if (n?.[2]) return null; if (n) t = `Pasos ${n[1]}${n[3]}`; } /* «8.432 count» son los pasos de Salud sin su palabra delante, nunca un pago */
     const suyo = SUYO.test(t); if (!suyo && (banco ? callado(t) : CALLA.test(t))) return null; /* «12,40 € | Pin y Pon» es una tienda, no un PIN */
     let r; const p = plano(t);
     if ((r = p.match(/^(llego|he llegado|llegada|entro|entrada)\s+(?:a|al|en)\s+(?:la |el )?(.+)/)) || (r = p.match(/^(salgo|he salido|salida|me voy)\s+(?:de|del)\s+(?:la |el )?(.+)/))) { const n = t.slice(-r[2].length).trim(); return h ? { k: 'sitio', f, h, va: /^(llego|he ll|llegada|entr)/.test(r[1]), s: n[0].toUpperCase() + n.slice(1, 40) } : null; }
@@ -62,6 +63,7 @@
       const v = {}; let x;
       if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
       else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d.*?)(?=pasos|pulso|latidos|entreno|ejercicio|·|$)/))) v.sue = red(dura(/pasos(?!\D{0,8}\d)/.test(p) ? x[1].replace(/\s\d[\d.,]*\s*$/, '') : x[1]));
+      if (/pasos[^+]*\d[^+]*\+/.test(p)) return null; /* varios días juntos: no se sabe cuál es cuál */
       const ayer = /pasos (de )?ayer/.test(p); if ((x = p.replace(/pasos (de )?ayer/, 'pasos').match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
       if ((x = p.match(/(?:pulso|latidos)[^\d]{0,4}(\d{2,3})/))) v.pul = +x[1];
       if ((x = p.match(/(?:entreno|ejercicio)[^\d]{0,4}(\d{1,3})/))) v.ent = +x[1];
@@ -79,12 +81,19 @@
   /* El sueño llega como lo escriba Atajos: «7:12:30», «7 h 12 min», «7 hr, 12 min», «432 min», «25920» segundos, o un trozo por fase, que se suman. */
   const dura = t => { let h = 0, suelto = 0, traH = false; for (const x of plano(t).matchAll(/(\d{1,2}):(\d\d)(?::(\d\d))?|(\d+(?:[.,]\d+)*)\s*(h(?:oras?|rs?|ours?)?\b|m(?:in(?:utos?|utes?|s)?)?\b|s(?:eg(?:undos?)?|ec(?:onds?|s)?)?\b)?/g)) { if (x[1]) { h += +x[1] + x[2] / 60 + (x[3] || 0) / 3600; continue; } const mil = /^\d{2,3}[.,]\d{3}$/.test(x[4]) && x[5]?.[0] !== 'h', n = mil ? +x[4].replace(/\D/g, '') : numero(x[4]) || 0, u = x[5]?.[0] || (traH && n < 60 ? 'm' : ''); h += u === 'h' ? n : u === 'm' ? n / 60 : u === 's' ? n / 3600 : 0; if (!u) suelto += n; traH = u === 'h'; } return h + (suelto > 1440 ? suelto / 3600 : suelto > 24 ? suelto / 60 : suelto); };
   const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
-  const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(prefijo(sello(t)?.resto ?? t).t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
+  const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(plano(prefijo(sello(t)?.resto ?? t).t).replace(/^[\s|]*(pasos( de)?( ayer)?|sueno)[\s:]*$/, '')); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago, o Salud sin datos */
+  /* El archivo del iPhone se relee entero cada vez que crece: lo que ya se entendió no se vuelve a analizar. */
+  const sabidas = new Map(), fechada = l => sabidas.has(l) || sello(l), entiende = (l, cuando) => { const y = sabidas.get(l); if (y) return y.a && { ...y.a }; const a = linea(l, cuando); if (sello(l)?.h) { if (sabidas.size > 2e5) sabidas.clear(); sabidas.set(l, { a: a && { ...a } }); } return a; };
   /* El aviso de un banco puede traer varias líneas: la fecha solo va en la primera. */
-  const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i, FASE = /[|]\s*sue(?:ñ|n\u0303?)o\b/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && sello(u) && !sello(x)) l[l.length - 1] += ` | ${x.trim()}`; else if (u && FASE.test(u) && sello(u) && !sello(x) && /^\s*\d[\d:.,\s]*[a-z]*[\d\s,a-z]*$/i.test(x)) l[l.length - 1] += ` + ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i, FASE = /[|]\s*(?:sue(?:ñ|n\u0303?)o\b|pasos\b|\d[\d.,]*\s*(?:count|steps|recuentos?)\s*$)/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && !fechada(x) && fechada(u)) l[l.length - 1] += ` | ${x.trim()}`; else if (u && FASE.test(u) && !fechada(x) && fechada(u) && /^\s*\d[\d:.,\s]*[a-z]*[\d\s,a-z]*$/i.test(x)) l[l.length - 1] += ` + ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = entiende(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
   /* Un aviso pegado a mano se lee igual que si llegara de la app del banco. */
   const pegado = t => { const l = String(t).split(/\r?\n/).filter(x => x.trim() && (/€|\beur/i.test(x) || !CALLA.test(x))), eu = x => /€|\beur/i.test(x), raro = x => sello(x) || /\||^\s*banco\b/i.test(x); return l.some(raro) || !l.some(eu) ? t : l.filter(eu).length === 1 ? `Banco ${l.map(x => x.trim()).join(' | ')}` : l.map(x => eu(x) ? `Banco ${x.trim()}` : x).join('\n'); };
-  const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
+  /* El atajo de Salud puede mandar lo mismo muchas veces al día. Los pasos solo suben: vale el mayor. El sueño mira 24 horas atrás, así que de madrugada cuenta la noche anterior y a última hora pierde el principio de esta: vale lo último de entre las 4 y las 21. */
+  const dormido = l => { const v = l.filter(a => a.sue !== undefined && (a.de || !a.h || a.h >= '04:00')), d = v.filter(a => a.de || a.h < '21:00'), c = d.length ? d : v, u = c.at(-1); return u && { u, uno: c.find(a => Math.abs(a.sue - u.sue) < .02) }; };
+  const andado = l => l.reduce((m, a) => a.pas !== undefined && a.pas >= (m?.pas ?? -1) ? a : m, undefined);
+  const ultimos = l => { const dias = new Map(), vale = new Set(); for (const a of l) if (a.k === 'salud') dias.has(a.f) ? dias.get(a.f).push(a) : dias.set(a.f, [a]); for (const d of dias.values()) { const s = dormido(d); for (const a of [s?.u, s?.uno, andado(d), d.findLast(a => a.pul !== undefined), d.findLast(a => a.ent !== undefined)]) if (a) vale.add(a); } return l.filter(a => a.k !== 'salud' || vale.has(a)); };
+  const enOrden = l => l.sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1);
+  const juntar = (a, b) => { const v = new Set(a.map(huella)); return ultimos(enOrden([...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))])); };
 
   /* ── Pagos al momento y extracto: el mismo gasto no cuenta dos veces ── */
   const conciliar = (movs, apuntes) => {
@@ -143,7 +152,8 @@
   const cuentas = (evs, hoy, n = 45) => { const vistos = new Set(), sale = []; for (const x of evs) { const f = x.ini.slice(0, 10), k = plano(x.t); if (f <= mas(hoy, 1) || f > mas(hoy, n) || vistos.has(k)) continue; const repe = evs.filter(y => plano(y.t) === k && y.ini.slice(0, 10) > mas(hoy, -60) && y.ini.slice(0, 10) < mas(hoy, 60)).length > 2; if (repe || !(x.dia || /cumple|boda|viaje|vuelo|tren|hotel|dentista|medic|examen|entrevista|concierto|itv|vacacion|revision/.test(k))) continue; vistos.add(k); sale.push({ t: x.t, f, n: entre(hoy, f) }); } return sale.slice(0, 4); };
 
   /* ── Un día ── */
-  const salud = (apuntes, f) => { const r = {}; for (const a of apuntes) if (a.k === 'salud' && a.f === f) for (const k of ['sue', 'pas', 'pul', 'ent', 'de', 'a']) if (a[k] !== undefined) { r[k] = a[k]; if (k === 'sue') r.visto = a.h; } return r; };
+  const deDia = l => { const r = {}, s = dormido(l), p = andado(l); for (const a of l) for (const k of ['pul', 'ent']) if (a[k] !== undefined) r[k] = a[k]; if (p) r.pas = p.pas; if (s) { r.sue = s.u.sue; r.visto = s.uno.h; if (s.u.de) { r.de = s.u.de; r.a = s.u.a; } } return r; };
+  const salud = (apuntes, f) => deDia(apuntes.filter(a => a.k === 'salud' && a.f === f));
   const estancias = (apuntes, f, ahora) => {
     const sale = [], ab = new Map();
     for (const a of apuntes) if (a.k === 'sitio' && a.f === f) { if (a.va) ab.set(a.s, a.h); else if (ab.has(a.s)) { sale.push({ s: a.s, a: min(ab.get(a.s)), b: min(a.h) }); ab.delete(a.s); } }
@@ -173,11 +183,11 @@
   /* ── Una fila por día, para comparar unas cosas con otras ── */
   const tabla = (P, apuntes, evs, hoy, tiempo = {}, tope = 550) => {
     const cS = new Map(), pagos = new Map(), t = [], conS = apuntes.filter(a => a.k === 'salud'), a0 = [P.desde, conS[0]?.f].filter(Boolean).sort()[0]; if (!a0) return [];
-    for (const a of conS) cS.set(a.f, { ...cS.get(a.f), ...a });
+    for (const a of conS) cS.has(a.f) ? cS.get(a.f).push(a) : cS.set(a.f, [a]);
     for (const m of P.l) if (m.cat !== 'nada') { const p = pagos.get(m.f) || { g: 0, fuera: 0, com: 0, fijo: 0, n: 0, entra: 0 }; if (m.i > 0) p.entra += m.q; else if (m.fijo) p.fijo -= m.i; else { p.g -= m.q; p.n++; if (m.cat === 'fuera') p.fuera -= m.q; if (m.cat === 'compras') p.com -= m.q; if (m.h && m.h > (p.ult || '')) p.ult = m.h; } pagos.set(m.f, p); }
     const ev0 = evs[0]?.ini.slice(0, 10), ini = a0 > mas(hoy, -tope) ? a0 : mas(hoy, -tope);
     for (let f = ini; f <= hoy; f = mas(f, 1)) {
-      const s = cS.get(f) || {}, p = pagos.get(f), hay = P.desde && f >= P.desde && f <= P.hasta, w = dia(f).getDay();
+      const s = deDia(cS.get(f) || []), p = pagos.get(f), hay = P.desde && f >= P.desde && f <= P.hasta, w = dia(f).getDay();
       t.push({ f, w, ...(hay && f < P.activo && { antes: true }), ...(P.viaje.has(f) && { viaje: true }), finde: w === 0 || w === 6, sue: s.sue, pas: s.pas, g: hay ? p?.g || 0 : undefined, fuera: hay ? p?.fuera || 0 : undefined, com: hay ? p?.com || 0 : undefined, fijo: hay ? p?.fijo || 0 : undefined, entra: p?.entra || 0, n: p?.n || 0, ult: p?.ult, occ: ev0 && f >= ev0 ? M.horas(evs, f) : undefined, plan: ev0 && f >= ev0 ? !M.tardeLibre(evs, f) : undefined, llueve: tiempo[f] ? tiempo[f].llu >= 1 : undefined });
     }
     return t;
@@ -300,5 +310,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, saldo, nube, lluvia, moja, personas, cuerpo, cuentas, salud, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, sello, linea, diario, pegado, juntar, ultimos, enOrden, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, saldo, nube, lluvia, moja, personas, cuerpo, cuentas, salud, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);

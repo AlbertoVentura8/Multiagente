@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import A from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
+import '../web/motor.js'; import '../web/vida.js'; const V = globalThis.Vida;
 const RAIZ = path.resolve(import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname), '..'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-')), nubes = path.join(dir, 'iCloudDrive'); let p, base, CLAVE, fuera, pedidos = [], viejo = false, sinAire = false;
 const hoy = () => { const d = new Date(), q = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())}`; };
 const arranca = () => new Promise((ok, no) => { p = spawn(process.execPath, [path.join(RAIZ, 'servidor.mjs')], { env: { ...process.env, PANEL_DATOS: dir, PANEL_PUERTO: '0', PANEL_PRUEBA: '1', PANEL_ICLOUD: nubes, PANEL_CADA: '60', PANEL_TIEMPO: `http://127.0.0.1:${fuera.address().port}` } }); p.stdout.on('data', d => { const m = String(d).match(/http:\S+/); if (m) { base = m[0]; ok(); } }); p.stderr.on('data', d => console.error(String(d))); p.on('exit', c => c && no(Error('salió ' + c))); });
@@ -46,6 +47,14 @@ test('recoge los pagos del archivo de iCloud y no cuenta dos veces los que ya ll
   pon1(`${hoy()} ${antes} | €3.33 | Café Nube\n4 Dec 2026 at 9:05 | €8.10 | Ordenador Apagado\n5 Dec 2026 at 21:07 | €8.20 | Ordenador Apagado\n5 Dec 2026 at 21:09 | €8.20 | Ordenador Apagado\nesto no es nada\n`);
   let d = await espera(d => son(d, 'Ordenador Apagado').length === 3, 'no llegan'); A.equal(son(d, 'Café Nube').length, 1); A.deepEqual(son(d, 'Ordenador Apagado').map(a => [a.f, a.h, a.i]), [['2026-12-04', '09:05', -8.1], ['2026-12-05', '21:07', -8.2], ['2026-12-05', '21:09', -8.2]]); A.ok(d.dudas.includes('esto no es nada'));
   await pon({ sinDudas: true }); pon1('6 Dec 2026 at 10:00 | €9.10 | Otro Día\n'); d = await espera(d => son(d, 'Otro Día').length === 1, 'no sigue leyendo'); A.deepEqual(d.dudas, []); const n = d.apuntes.length; await para(); await arranca(); await new Promise(o => setTimeout(o, 200)); d = await datos(); A.equal(d.apuntes.length, n); A.deepEqual(d.dudas, []); A.equal(d.nube.hay, true);
+});
+test('Salud por iCloud al abrir WhatsApp: se guarda lo que cambia, y unos pasos ya apuntados como pago desaparecen', async () => {
+  const f = path.join(nubes, 'iCloud~is~workflow~my~workflows', 'diario.txt'), D = '8 Dec 2026', H = '2026-12-08', S = d => V.salud(d.apuntes, H), espera = async (c, q) => { for (let i = 0; i < 60; i++) { const d = await datos(); if (c(d)) return d; await new Promise(o => setTimeout(o, 50)); } A.fail(q); };
+  await para(); fs.appendFileSync(path.join(dir, 'diario.txt'), `${H} 00:45 | 8432,00 € | count\n`); await arranca(); let d = await datos(); A.equal(d.apuntes.some(a => a.i === -8432), false);
+  let t = `${D} at 00:45| 7900 count\n120 count\n${D} at 00:46| Sueño 6:10:00\n`; for (let i = 0; i < 300; i++) t += `${D} at ${V.hm(480 + i * 2)}| Pasos ${100 + i * 10} count\n${D} at ${V.hm(480 + i * 2)}| Sueño 0:12:00\n7:00:00\n`; for (let i = 0; i < 9; i++) t += `9 Dec 2026 at 10:0${i}| Pasos ${i}00 count\n4${i} count\n9 Dec 2026 at 10:0${i}| Sueño \n`;
+  fs.appendFileSync(f, t); d = await espera(d => S(d).pas === 3090, 'no llegan los pasos'); A.deepEqual(S(d), { pas: 3090, sue: 7.2, visto: '08:00' }); A.ok(d.apuntes.filter(a => a.k === 'salud' && a.f === H).length <= 4); A.equal(d.estado.sinSueno, '2026-12-09'); A.equal(d.dudas.filter(x => /pasos|count/i.test(x)).length <= 2, true, JSON.stringify(d.dudas)); await pon({ sinDudas: true });
+  const v = d.version; fs.appendFileSync(f, `${D} at 07:00| Pasos 15 count\n`); await new Promise(o => setTimeout(o, 250)); d = await datos(); A.equal(S(d).pas, 3090); A.equal(d.version >= v, true); await para(); await arranca(); A.deepEqual(S(await datos()), { pas: 3090, sue: 7.2, visto: '08:00' });
+  await para(); const g = path.join(dir, 'diario.txt'); fs.writeFileSync(g, fs.readFileSync(g, 'utf8').replace(/^.*count\n/m, '')); await arranca();
 });
 test('un pago quitado no vuelve, ni desde iCloud ni al reiniciar, y se puede deshacer', async () => {
   const f = path.join(nubes, 'iCloud~is~workflow~my~workflows', 'diario.txt'), son = async () => (await datos()).apuntes.filter(a => a.c === 'Repetido Mal'), pausa = () => new Promise(o => setTimeout(o, 250)), id = `pago|${hoy()}|00:50|-7.77|Repetido Mal|||`;
