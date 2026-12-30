@@ -153,3 +153,7 @@ test('un traspaso entre tus bancos visto por sus avisos no es gasto, y el pago c
   A.deepEqual(P.l.filter(m => m.cat !== 'nada').map(m => [m.i, m.c]), [[-12.5, 'Mercadona'], [-30, 'Zara.com']]); A.equal(P.l.filter(m => m.entre).length, 2);
   const x = V.conciliar([{ f: '2026-12-31', i: -30, c: 'OTRA TIENDA', d: '', b: 'imagin' }], l); A.equal(x.casados, 0); A.equal(V.conciliar([{ f: '2026-12-31', i: -30, c: 'ZARA', d: '', b: 'Revolut' }], l).casados, 1);
 });
+test('un aviso pegado en el panel se lee como los que llegan solos', () => {
+  const l = t => V.diario(V.pegado(t), Q).apuntes.map(a => [a.i, a.c]); A.deepEqual(l('Paid €12.50 at Mercadona'), [[-12.5, 'Mercadona']]); A.deepEqual(l('Mercadona\nPaid €12.50'), [[-12.5, 'Mercadona']]); A.deepEqual(l('Has pagado 3 € en Bar Sol\nHas pagado 4 € en Bar Luna'), [[-3, 'Bar Sol'], [-4, 'Bar Luna']]);
+  A.deepEqual(l('12,40 € | Mercadona'), [[-12.4, 'Mercadona']]); A.deepEqual(l('Your payment of €20.00 at Zara was declined'), []); A.equal(V.pegado('Sueño 7,2'), 'Sueño 7,2'); A.deepEqual(l('Has pagado 3 € en Bar Sol\nTu código es 123456'), [[-3, 'Bar Sol']]); A.deepEqual(l('Tu código es 123456'), []);
+});

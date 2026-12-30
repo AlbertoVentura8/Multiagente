@@ -80,6 +80,8 @@
   const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(prefijo(sello(t)?.resto ?? t).t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
   /* El aviso de un banco puede traer varias líneas: la fecha solo va en la primera. */
   const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && sello(u) && !sello(x)) l[l.length - 1] += ` | ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  /* Un aviso pegado a mano se lee igual que si llegara de la app del banco. */
+  const pegado = t => { const l = String(t).split(/\r?\n/).filter(x => x.trim() && (/€|\beur/i.test(x) || !CALLA.test(x))), eu = x => /€|\beur/i.test(x), raro = x => sello(x) || /\||^\s*banco\b/i.test(x); return l.some(raro) || !l.some(eu) ? t : l.filter(eu).length === 1 ? `Banco ${l.map(x => x.trim()).join(' | ')}` : l.map(x => eu(x) ? `Banco ${x.trim()}` : x).join('\n'); };
   const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
 
   /* ── Pagos al momento y extracto: el mismo gasto no cuenta dos veces ── */
@@ -253,5 +255,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { CALLA, linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);
