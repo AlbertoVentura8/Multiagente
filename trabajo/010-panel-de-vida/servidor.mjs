@@ -30,8 +30,8 @@ const todo = () => ({ saldos: panel.saldos, movs: panel.movs, reglas: panel.regl
 /* Un pago puede llegar por dos caminos, al momento y por el archivo de iCloud, con un minuto de diferencia o el nombre recortado: cuenta una vez. */
 let delArchivo = new Set(); const minuto = a => Date.parse(`${a.f}T${a.h}Z`) / 6e4, tienda = a => /^(pago|sin nombre)$/i.test(a.c) ? '' : M.plano(a.c);
 const mismo = (a, b) => a.k === 'pago' && b.k === 'pago' && a.h && b.h && a.i === b.i && !a.banco && !b.banco && Math.abs(minuto(a) - minuto(b)) <= 3 && (tienda(a).startsWith(tienda(b)) || tienda(b).startsWith(tienda(a)));
-const apunta = (texto, archivo = false, miradas = 0) => { /* en el archivo cada línea lleva su fecha: sin ella no vale, porque se lee muchas veces */
-  const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(texto.split(/\r?\n/).slice(miradas).join('\n')).mal : m, todos = [...apuntes, ...panel.quitados], ya = new Set(todos.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
+const apunta = (texto, sinVer = null) => { const archivo = sinVer !== null; /* en el archivo cada línea lleva su fecha: sin ella no vale, porque se lee muchas veces */
+  const { apuntes: l, mal: m } = V.diario(texto, archivo ? {} : ahora()), mal = archivo ? V.diario(sinVer).mal : m, todos = [...apuntes, ...panel.quitados], ya = new Set(todos.map(V.huella)), suyas = new Set(l.map(V.huella)); if (archivo) delArchivo = suyas;
   const otros = todos.filter(a => archivo ? !suyas.has(V.huella(a)) : delArchivo.has(V.huella(a)));
   const vivos = new Set(V.ultimos(V.enOrden([...todos, ...l])).map(V.huella)); /* de Salud solo entra lo que cambia el día */
   const nuevos = l.filter(a => { const k = V.huella(a); if (ya.has(k) || !vivos.has(k)) return false; const n = otros.findIndex(b => mismo(a, b)); if (n >= 0) { otros.splice(n, 1); return false; } ya.add(k); return true; });
@@ -91,16 +91,18 @@ const cielo = async () => {
 let escrita = 0; const limpio = () => { if (escrita === version) return; const v = version; try { escribe('gastos.csv', V.hojaCsv(todo(), ahora().f)); escrita = v; } catch { fs.rmSync(en(`gastos.csv.${process.pid}.tmp`), { force: true }); } };
 /* ── El archivo del iPhone en iCloud: guarda los pagos aunque este ordenador esté apagado. iCloud lo trae aquí y se mira cada minuto. ── */
 const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? ['iCloudDrive', 'iCloud Drive'].map(n => path.join(os.homedir(), n)) : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
-const nube = { hay: false, carpeta: false, mirado: '', error: '' }; let ruta = '', marca = '', mirando = false;
-const busca = async (d, hondo = 3) => { let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return []; } const sale = l.filter(x => x.isFile() && /^diario\.txt$/i.test(x.name)).map(x => path.join(d, x.name)); if (hondo) for (const x of l.slice(0, 500)) if (x.isDirectory()) sale.push(...await busca(path.join(d, x.name), hondo - 1)); return sale; };
+const nube = { hay: false, carpeta: false, mirado: '', error: '' }, REBUSCA = process.env.PANEL_PRUEBA ? 100 : 3e5; let rutas = [], buscado = 0, marca = '', mirando = false; /* cada atajo puede guardar en una carpeta distinta, iCloud Drive o Shortcuts: se leen todos los diario.txt que haya */
+const busca = async (d, hondo = 3) => { let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return []; } const sale = l.filter(x => x.isFile() && /^diario( \d+)?\.txt$/i.test(x.name)).map(x => path.join(d, x.name)); if (hondo) for (const x of l.slice(0, 500)) if (x.isDirectory()) sale.push(...await busca(path.join(d, x.name), hondo - 1)); return sale; };
 const archivo = async () => {
   if (mirando || !NUBES.length) return; mirando = true;
   try {
     const antes = JSON.stringify([nube.hay, nube.carpeta, nube.error]); nube.carpeta = NUBES.some(d => fs.existsSync(d));
-    if (!ruta || !fs.existsSync(ruta)) { const l = (await Promise.all(NUBES.map(d => busca(d)))).flat(); ruta = l.find(x => /workflow|shortcuts|atajos/i.test(x)) || l[0] || ''; marca = ''; } nube.hay = !!ruta;
-    if (ruta) try {
-      const s = await fs.promises.stat(ruta), m = `${s.size}-${s.mtimeMs}`; if (s.size > 2e7) throw Error('es demasiado grande');
-      if (m !== marca) { const t = (await fs.promises.readFile(ruta, 'utf8')).replace(/^\ufeff/, ''), n = t.split(/\r?\n/).length - 1, { nuevos } = apunta(t, true, estado.miradas > n ? 0 : estado.miradas || 0); marca = m; if (n !== estado.miradas) { estado.miradas = n; escribe('estado.json', JSON.stringify(estado)); } if (nuevos.length) console.log(`iCloud: ${nuevos.length} ${nuevos.length === 1 ? 'pago nuevo' : 'apuntes nuevos'}.`); }
+    if (!rutas.length || Date.now() - buscado > REBUSCA || !rutas.every(x => fs.existsSync(x))) { rutas = [...new Set((await Promise.all(NUBES.map(d => busca(d)))).flat())].sort(); buscado = Date.now(); } nube.hay = rutas.length > 0;
+    if (rutas.length) try {
+      const pesos = await Promise.all(rutas.map(x => fs.promises.stat(x))), m = pesos.map((s, i) => `${rutas[i]}-${s.size}-${s.mtimeMs}`).join(); if (pesos.some(s => s.size > 2e7)) throw Error('es demasiado grande');
+      if (m !== marca) {
+        const textos = await Promise.all(rutas.map(async x => (await fs.promises.readFile(x, 'utf8')).replace(/^\ufeff/, ''))), lineas = {}, sinVer = textos.map((t, i) => { const l = t.split(/\r?\n/), n = l.length - 1, v = typeof estado.miradas === 'object' ? estado.miradas[rutas[i]] || 0 : estado.miradas || 0; lineas[rutas[i]] = n; return l.slice(v > n ? 0 : v).join('\n'); }).join('\n');
+        const { nuevos } = apunta(textos.join('\n'), sinVer); marca = m; if (JSON.stringify(lineas) !== JSON.stringify(estado.miradas)) { estado.miradas = lineas; escribe('estado.json', JSON.stringify(estado)); } if (nuevos.length) console.log(`iCloud: ${nuevos.length} ${nuevos.length === 1 ? 'apunte nuevo' : 'apuntes nuevos'}.`); }
       nube.error = ''; nube.mirado = new Date().toISOString();
     } catch (e) { nube.error = `No se ha podido leer (${String(e.code || e.message).slice(0, 60)}). Se vuelve a intentar solo.`; }
     if (JSON.stringify([nube.hay, nube.carpeta, nube.error]) !== antes) cambia();
