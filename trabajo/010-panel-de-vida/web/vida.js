@@ -216,8 +216,8 @@
   /* Para llevárselo a Excel, Power BI o una base de datos: una fila por movimiento, ya limpio y sin repetidos. Punto y coma y coma decimal, como lo espera un Excel en español. */
   const hojaCsv = (e, hoy) => {
     const q = x => { const s = String(x ?? '').replace(/[\r\n]+/g, ' '), t = /^[=+@\t]|^-(?!\d)/.test(s) ? `'${s}` : s; return /[;"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-    const filas = reune(e, hoy).P.l.map(m => [m.f, m.h || '', m.i.toFixed(2).replace('.', ','), M.nombre(m.c), M.CATS[m.cat] || m.cat, m.i > 0 ? 'Ingreso' : m.fijo ? 'Fijo' : 'Día a día', m.solo ? 'iPhone' : m.vivo ? 'iPhone y banco' : 'Banco', m.vivo && !m.solo ? m.banco : m.c]);
-    return '\ufeff' + [['fecha', 'hora', 'importe', 'comercio', 'categoria', 'tipo', 'origen', 'texto_original'], ...filas].map(l => l.map(q).join(';') + '\r\n').join('');
+    const filas = reune(e, hoy).P.l.map(m => [m.f, m.h || '', m.i.toFixed(2).replace('.', ','), M.nombre(m.c), M.CATS[m.cat] || m.cat, m.entre ? 'Entre tus cuentas' : m.i > 0 ? 'Ingreso' : m.fijo ? 'Fijo' : 'Día a día', m.solo ? 'iPhone' : m.vivo ? 'iPhone y banco' : 'Banco', m.b || '', m.vivo && !m.solo ? m.banco : m.c]);
+    return '\ufeff' + [['fecha', 'hora', 'importe', 'comercio', 'categoria', 'tipo', 'origen', 'banco', 'texto_original'], ...filas].map(l => l.map(q).join(';') + '\r\n').join('');
   };
   const aviso = (e, nuevos, hoy) => {
     const pagos = nuevos.filter(a => a.k === 'pago'); if (!pagos.length) return nuevos.length ? 'Apuntado.' : 'Nada nuevo.';

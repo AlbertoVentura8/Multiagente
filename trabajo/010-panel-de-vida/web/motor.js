@@ -63,10 +63,33 @@
     const texto = todas(/concepto|descripcion|description|comercio|beneficiario|movimiento|detalle|observaciones|mas datos|comentario/).filter(i => i !== f && i !== importe).slice(0, 4);
     return f >= 0 && texto.length && (importe >= 0 || cargo >= 0) ? { f, texto, importe, cargo, abono } : null;
   };
-  const movimientos = filas => {
+  /* De qué banco es: por las columnas, por el nombre del archivo o por lo que pone encima de la tabla. */
+  const BANCOS = { 'Trade Republic': /trade ?republic/, Revolut: /revolut/, Sabadell: /sabadell/, imagin: /imagin/, CaixaBank: /caixa ?bank|la ?caixa/, BBVA: /bbva/, Santander: /santander/, Openbank: /openbank/, ING: /\bing\b/, Bankinter: /bankinter/, Unicaja: /unicaja/, Kutxabank: /kutxabank/, Abanca: /abanca/, Ibercaja: /ibercaja/, MyInvestor: /myinvestor/, N26: /\bn26\b/, Wise: /\bwise\b/ };
+  const cualBanco = t => { const p = plano(t).replace(/[_\-.]+/g, ' '); return Object.keys(BANCOS).find(b => BANCOS[b].test(p)) || ''; };
+  /* Revolut y Trade Republic traen, además de pagos, cambios de divisa, recargas, compras de acciones y operaciones anuladas. */
+  const especial = fila => {
+    const h = Array.from(fila, plano), en = r => h.findIndex(x => r.test(x)), importe = en(/^(amount|importe|cantidad)$/); if (importe < 0) return null;
+    if (h.includes('account_type') && h.includes('transaction_id')) return { b: 'Trade Republic', f: en(/^date$/), importe, divisa: en(/^currency$/), texto: [/counterparty.*name|merchant/, /^name$/, /^description$/, /^type$/].map(en).filter(k => k >= 0), aparte: r => ['symbol', 'shares'].some(k => String(r[h.indexOf(k)] ?? '').trim()) || /trad|securit|corporate/.test(plano(r[h.indexOf('category')])) };
+    const estado = en(/^(state|estado)$/), prod = en(/^(product|producto)$/), tipo = en(/^(type|tipo)$/), texto = en(/^(description|descripcion)$/); if (estado < 0 || prod < 0 || texto < 0) return null;
+    return { b: 'Revolut', f: en(/started|inicio/) >= 0 ? en(/started|inicio/) : en(/date|fecha/), importe, comision: en(/^(fee|comision|tarifa)$/), divisa: en(/^(currency|divisa|moneda)$/), texto: [texto], mal: r => /revert|declin|fail|pend|cancel|rechaz|fallid|devuelt/.test(plano(r[estado])),
+      aparte: r => /exchange|cambio/.test(plano(r[tipo])) || /saving|ahorro|deposit|invest|inversion|pocket|hucha/.test(plano(r[prod])) || /top-?up by|recarga (de|con|mediante)|^(to|from|a|de) (pocket|hucha)|^pocket|exchanged to|cambiado a|investment account|cuenta de inversion/.test(plano(r[texto])) };
+  };
+  const decimal = v => typeof v === 'number' ? v : /^[-+]?\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? +v : numero(v);
+  const movimientos = (filas, archivo = '') => {
     let col, i = 0;
-    for (; i < Math.min(filas.length, 60) && !col; i++) col = columnas(filas[i] || []);
+    for (; i < Math.min(filas.length, 60) && !col; i++) col = especial(filas[i] || []) || columnas(filas[i] || []);
     if (!col) return null;
+    const banco = col.b || cualBanco(archivo) || cualBanco(filas.slice(0, i - 1).flat().join(' '));
+    if (col.b) {
+      const movs = []; let saltadas = 0;
+      for (const r of filas.slice(i)) {
+        if (!r || !r.some(x => String(x ?? '').trim())) continue; if (col.mal?.(r)) continue;
+        const f = fecha(String(r[col.f] ?? '').slice(0, 10)) || fecha(r[col.f]), n = decimal(r[col.importe]), q = col.comision >= 0 ? Math.abs(decimal(r[col.comision]) || 0) : 0, t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))], total = Math.round((n - q) * 100) / 100;
+        if (!f || n === null || (col.divisa >= 0 && !/^(eur|€|)$/i.test(String(r[col.divisa] ?? '').trim()))) { saltadas++; continue; } if (!total) continue;
+        movs.push({ f, i: total, c: (t[0] || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140), ...(col.aparte(r) && { x: true }) });
+      }
+      return { movs, saltadas, banco };
+    }
     const movs = []; let saltadas = 0;
     for (const r of filas.slice(i)) {
       if (!r || !r.some(x => String(x ?? '').trim())) continue;
@@ -77,14 +100,14 @@
       const t = [...new Set(col.texto.map(k => String(r[k] ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean))];
       movs.push({ f, i: Math.round(n * 100) / 100, c: (t[0] || 'Sin concepto').slice(0, 140), d: t.slice(1).join(' ').slice(0, 140) });
     }
-    return { movs, saltadas };
+    return { movs, saltadas, banco };
   };
 
   /* Mismo extracto dos veces: no duplica. Dos cafés iguales el mismo día: se quedan los dos. */
   const unir = (viejos, nuevos) => {
-    const k = m => `${m.f}|${m.i}|${plano(m.c)}`, hay = new Map(), sale = [...viejos];
-    for (const m of viejos) hay.set(k(m), (hay.get(k(m)) || 0) + 1);
-    for (const m of nuevos) { const x = k(m), n = hay.get(x) || 0; if (n) hay.set(x, n - 1); else sale.push(m); }
+    const k = m => `${m.f}|${m.i}|${plano(m.c)}`, hay = new Map(), sale = viejos.map(m => ({ ...m }));
+    for (const m of sale) hay.set(k(m), [...(hay.get(k(m)) || []), m]);
+    for (const m of nuevos) { const l = hay.get(k(m)) || [], n = l.findIndex(v => !v.b || !m.b || v.b === m.b); if (n >= 0) { if (m.b) l[n].b = m.b; l.splice(n, 1); } else sale.push(m); }
     return sale.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0);
   };
 
@@ -109,7 +132,7 @@
   const nombre = c => { const t = limpio(c); return /[a-záéíóúñ]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s.&/(-])([a-záéíóúñ])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (De|Del|La|Las|El|Los|Y|En) (?=\S)/g, x => x.toLowerCase()); };
   const clave = m => plano(limpio(m.c)).replace(/\d+/g, '').replace(/[^a-z&.ñ ]/g, ' ').replace(/\s+/g, ' ').trim() || plano(m.c);
   const categoria = (m, reglas = {}) => {
-    const k = clave(m); if (Object.hasOwn(reglas, k)) return reglas[k];
+    const k = clave(m); if (Object.hasOwn(reglas, k)) return reglas[k]; if (m.x || (!/revolut|trade/i.test(m.b || '') && /\brevolut\b|trade republic/.test(plano(m.c)))) return 'nada'; /* mover dinero a otra cuenta tuya no es gastarlo */
     for (const t of [plano(m.c), plano(m.d)]) if (t) for (const [c, r] of REGLAS) if (r.test(t)) return c;
     return 'otros';
   };
@@ -130,8 +153,22 @@
     return sale.sort((a, b) => b.importe - a.importe);
   };
 
+  /* Lo que sale de un banco y entra en otro: mismo importe, bancos distintos, cuatro días como mucho y con pinta de transferencia. */
+  const TRASPASO = /transf|traspas|top-?up|payment from|pago de|inbound|deposit|ingreso|recarga|aportac|\babono/;
+  const entreCuentas = (l, reglas = {}) => {
+    const pista = m => { const t = plano(`${m.c} ${m.d || ''}`); return !/bizum/.test(t) && (TRASPASO.test(t) || Object.values(BANCOS).some(r => r.test(t))); }, libre = m => m.b && !Object.hasOwn(reglas, m.k), sale = new Map(), usados = new Set();
+    for (const m of l) if (m.i < 0 && libre(m)) { const k = (-m.i).toFixed(2); sale.set(k, [...(sale.get(k) || []), m]); }
+    for (const p of l) if (p.i > 0 && libre(p)) {
+      const c = (sale.get(p.i.toFixed(2)) || []).filter(n => n.b !== p.b && !usados.has(n) && Math.abs(entre(n.f, p.f)) <= 4 && (pista(n) || (pista(p) && p.i >= 50))).sort((a, b) => Math.abs(entre(a.f, p.f)) - Math.abs(entre(b.f, p.f)))[0];
+      if (c) { usados.add(c); c.cat = p.cat = 'nada'; c.entre = p.entre = true; }
+    }
+    for (const m of l) if (m.x || (m.cat === 'nada' && !Object.hasOwn(reglas, m.k))) m.entre = true;
+    return l;
+  };
+  const bancos = movs => { const r = new Map(); for (const m of movs) { const k = m.b || ''; const x = r.get(k) || { b: k, n: 0, desde: m.f, hasta: m.f }; x.n++; if (m.f < x.desde) x.desde = m.f; if (m.f > x.hasta) x.hasta = m.f; r.set(k, x); } return [...r.values()].sort((a, b) => b.n - a.n); };
+
   const preparar = (movs, reglas) => {
-    const l = movs.map((m, n) => ({ ...m, n, k: clave(m), cat: categoria(m, reglas) })), fs = fijos(l), kf = new Map(fs.map(x => [x.k, x]));
+    const l = entreCuentas(movs.map((m, n) => ({ ...m, n, k: clave(m), cat: categoria(m, reglas) })), reglas), fs = fijos(l), kf = new Map(fs.map(x => [x.k, x]));
     for (const m of l) m.fijo = m.i < 0 && (m.cat === 'casa' || m.cat === 'subs' || (kf.has(m.k) && m.f >= kf.get(m.k).desde));
     return { l, fijos: fs, desde: l[0]?.f, hasta: l.at(-1)?.f };
   };
@@ -200,5 +237,5 @@
   };
   const tardeLibre = (evs, f) => !enDia(evs, f).some(e => !e.dia && e.fin > `${f}T19:00` && e.ini < `${f}T23:00`);
 
-  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, CATS, limpio, nombre, clave, categoria, fijos, preparar, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
+  raiz.Motor = { plano, iso, dia, mas, entre, lunes, mediana, numero, fecha, decodificar, csv, movimientos, unir, bancos, BANCOS, CATS, limpio, nombre, clave, categoria, fijos, preparar, completa, semana, eur, titular, avisos, eventos, enDia, horas, tardeLibre };
 })(globalThis);

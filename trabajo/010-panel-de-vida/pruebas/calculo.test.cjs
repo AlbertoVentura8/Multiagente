@@ -101,6 +101,34 @@ test('una prueba sin pago se ignora; un pago sin importe se enseña', () => {
 });
 test('la tabla CSV sale limpia y se vuelve a leer igual', () => {
   const e = { movs: [{ f: '2026-12-01', i: -650, c: 'ALQUILER; piso "A"' }, { f: '2026-12-02', i: 1800.5, c: 'NOMINA' }, { f: '2026-12-03', i: -3.2, c: '=HIPERVINCULO(1)' }], apuntes: V.diario('2026-12-30 19:46 | 23,90 € | Hipercor', {}).apuntes }, t = V.hojaCsv(e, HOY), l = t.slice(1).trimEnd().split('\r\n');
-  A.equal(t[0], '\ufeff'); A.equal(l[0], 'fecha;hora;importe;comercio;categoria;tipo;origen;texto_original'); A.equal(l.length, 5); A.match(l[4], /^2026-12-30;19:46;-23,90;Hipercor;Supermercado;Día a día;iPhone;Hipercor$/); A.ok(l[1].endsWith(';"ALQUILER; piso ""A"""'), l[1]); A.ok(l[3].endsWith(";'=HIPERVINCULO(1)"), l[3]); A.match(l[2], /;1800,50;.*;Ingreso;Banco;/);
-  const v = M.csv(t); A.equal(v.length, 5); A.ok(v.every(x => x.length === 8)); A.equal(M.numero(v[4][2]), -23.9);
+  A.equal(t[0], '\ufeff'); A.equal(l[0], 'fecha;hora;importe;comercio;categoria;tipo;origen;banco;texto_original'); A.equal(l.length, 5); A.match(l[4], /^2026-12-30;19:46;-23,90;Hipercor;Supermercado;Día a día;iPhone;;Hipercor$/); A.ok(l[1].endsWith(';"ALQUILER; piso ""A"""'), l[1]); A.ok(l[3].endsWith(";'=HIPERVINCULO(1)"), l[3]); A.match(l[2], /;1800,50;.*;Ingreso;Banco;/);
+  const v = M.csv(t); A.equal(v.length, 5); A.ok(v.every(x => x.length === 9)); A.equal(M.numero(v[4][2]), -23.9);
+});
+const REVOLUT = `Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+TOPUP,Current,2026-11-02 09:00:00,2026-11-02 09:00:05,Payment from Persona Inventada,300.00,0.00,EUR,COMPLETED,300.00
+TOPUP,Current,2026-11-03 09:00:00,2026-11-03 09:00:05,Top-Up by *1234,50.00,0.00,EUR,COMPLETED,350.00
+CARD_PAYMENT,Current,2026-11-03 12:01:02,2026-11-04 08:00:00,Mercadona,-12.50,0.00,EUR,COMPLETED,337.50
+CARD_PAYMENT,Current,2026-11-05 12:01:02,,Hotel Anulado,-90.00,0.00,EUR,REVERTED,337.50
+CARD_PAYMENT,Current,2026-11-06 12:01:02,2026-11-06 12:01:02,Pub London,-8.00,0.00,GBP,COMPLETED,20.00
+ATM,Current,2026-11-07 12:01:02,2026-11-07 12:01:02,Cash at Banco,-100.00,2.00,EUR,COMPLETED,235.50
+TRANSFER,Current,2026-11-08 12:01:02,2026-11-08 12:01:02,To pocket EUR Viaje,-40.00,0.00,EUR,COMPLETED,195.50
+`, TRADE = `"datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","transaction_id"
+"2026-11-01T10:00:00Z","2026-11-01","DEFAULT","CASH","INGRESO","","Persona Inventada","","","","500.00","","","EUR","a1"
+"2026-11-04T10:00:00Z","2026-11-04","DEFAULT","CASH","CARD","","Farmacia Sol","","","","-7.250","","","EUR","a2"
+"2026-11-05T10:00:00Z","2026-11-05","DEFAULT","TRADING","BUY","FUND","Fondo Mundial","XX00","1.5","100","-150.00","1.00","","EUR","a3"
+`, SABADELL = [['Banco Sabadell', '', '', ''], ['Consulta de movimientos', '', '', ''], ['F. Operativa', 'Concepto', 'F. Valor', 'Importe', 'Saldo'], ['31/10/2026', 'TRANSFERENCIA A PERSONA INVENTADA', '31/10/2026', '-500,00', '1.000,00'], ['01/11/2026', 'TRANSFERENCIA A PERSONA INVENTADA', '01/11/2026', '-300,00', '700,00'], ['03/11/2026', 'REVOLUT**1234*', '03/11/2026', '-50,00', '650,00'], ['04/11/2026', 'COMPRA TARJ. CAFE SOL', '04/11/2026', '-3,20', '646,80'], ['05/11/2026', 'TRANSFERENCIA A CASERO', '05/11/2026', '-650,00', '0,00']];
+test('Revolut, Trade Republic y Sabadell: cada formato, y su banco', () => {
+  const r = M.movimientos(M.csv(REVOLUT), 'account-statement.csv'), t = M.movimientos(M.csv(TRADE), 'export.csv'), s = M.movimientos(SABADELL, 'mov.xls');
+  A.deepEqual([r.banco, t.banco, s.banco], ['Revolut', 'Trade Republic', 'Sabadell']); A.deepEqual(r.movs.map(m => [m.f, m.i, m.c, !!m.x]), [['2026-11-02', 300, 'Payment from Persona Inventada', false], ['2026-11-03', 50, 'Top-Up by *1234', true], ['2026-11-03', -12.5, 'Mercadona', false], ['2026-11-07', -102, 'Cash at Banco', false], ['2026-11-08', -40, 'To pocket EUR Viaje', true]]); A.equal(r.saltadas, 1);
+  A.deepEqual(t.movs.map(m => [m.f, m.i, m.c, !!m.x]), [['2026-11-01', 500, 'Persona Inventada', false], ['2026-11-04', -7.25, 'Farmacia Sol', false], ['2026-11-05', -150, 'Fondo Mundial', true]]); A.equal(s.movs.length, 5); A.equal(M.movimientos([['Fecha', 'Concepto', 'Importe'], ['01/11/2026', 'x', '-1,00']], 'imagin_nov.csv').banco, 'imagin'); A.equal(M.movimientos([['Fecha', 'Concepto', 'Importe'], ['01/11/2026', 'Revolut', '-1,00']], 'mov.csv').banco, '');
+});
+test('mover dinero entre tus bancos no es gastar', () => {
+  const de = (r) => r.movs.map(m => ({ ...m, b: r.banco })), l = [M.movimientos(M.csv(REVOLUT)), M.movimientos(M.csv(TRADE)), M.movimientos(SABADELL)].map(de), todo = l.reduce((a, b) => M.unir(a, b), []), P = M.preparar(todo, {}), sale = P.l.filter(m => m.cat !== 'nada');
+  A.deepEqual(sale.map(m => m.i).sort((a, b) => a - b), [-650, -102, -12.5, -7.25, -3.2]); A.equal(P.l.filter(m => m.entre).length, 8); A.equal(M.unir(todo, l[0]).length, todo.length);
+  const uno = M.preparar([{ f: '2026-11-01', i: -20, c: 'Zapatería', b: 'imagin' }, { f: '2026-11-02', i: 20, c: 'Bizum de Ana', b: 'Sabadell' }, { f: '2026-11-03', i: -1200, c: 'Transferencia a casero', b: 'imagin' }, { f: '2026-11-04', i: 1200, c: 'Transferencia devuelta', b: 'imagin' }], {}); A.ok(uno.l.every(m => m.cat !== 'nada'));
+  const mio = M.preparar(todo, { [M.clave({ c: 'TRANSFERENCIA A PERSONA INVENTADA' })]: 'casa' }); A.equal(mio.l.filter(m => m.cat === 'casa').length, 2);
+  A.deepEqual(M.bancos(todo).map(x => [x.b, x.n]).sort(), [['Revolut', 5], ['Sabadell', 5], ['Trade Republic', 3]]);
+});
+test('dos bancos con el mismo cargo el mismo día: se quedan los dos; el extracto viejo sin banco no se duplica', () => {
+  const c = b => ({ f: '2026-11-01', i: -2, c: 'Café', d: '', ...(b && { b }) }); A.equal(M.unir([c('imagin')], [c('Sabadell')]).length, 2); const l = M.unir([c()], [c('imagin')]); A.deepEqual(l, [c('imagin')]); A.equal(M.unir(l, [c('imagin'), c('imagin')]).length, 2);
 });
