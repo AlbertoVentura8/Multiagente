@@ -65,7 +65,7 @@ El mismo programa funciona sin la Raspberry. Solo recibe pagos con el ordenador 
 
 1. Instala [Node](https://nodejs.org), la versión LTS.
 2. Descarga [el código en un zip](https://github.com/AlbertoVentura8/Multiagente/archive/refs/heads/claude/cool-goodall-m54sc9.zip) y descomprímelo. El panel está dentro, en `trabajo/010-panel-de-vida`.
-3. Abre una terminal, escribe `node` y un espacio, arrastra a la ventana el archivo `arrancar.mjs` y pulsa Intro.
+3. En Windows, haz doble clic en `arrancar.cmd`. En Mac o Linux, abre una terminal en esa carpeta y ejecuta `node arrancar.mjs`.
 
 Se abre el panel en el navegador y la terminal enseña tu clave. Después te va diciendo qué falta para conectar el iPhone. Deja esa ventana abierta.
 

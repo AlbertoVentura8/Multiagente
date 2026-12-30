@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import tls from 'node:tls';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -35,11 +36,16 @@ const dec = n => String(Math.abs(n).toFixed(2)).replace('.', ',');
 const renglon = a => `${a.f}${a.h ? ` ${a.h}` : ''} | ${a.k === 'pago' ? `${a.banco ? 'Banco ' : ''}${a.i > 0 ? 'Has recibido ' : ''}${dec(a.i)} € | ${a.c}` : a.k === 'sitio' ? `${a.va ? 'Llego a' : 'Salgo de'} ${a.s}` : [a.de ? `Sueño ${a.de}-${a.a}` : a.sue ? `Sueño ${String(a.sue).replace('.', ',')}` : '', a.pas !== undefined ? `Pasos ${a.pas}` : '', a.pul ? `Pulso ${a.pul}` : '', a.ent ? `Entreno ${a.ent}` : ''].filter(Boolean).join(' · ')}\n`;
 
 /* ── Fuera de casa solo se pide el calendario y el tiempo ── */
-const trae = async (url, tope = 8e6) => { const r = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'follow' }); if (!r.ok) throw Error(`respuesta ${r.status}`); const b = Buffer.from(await r.arrayBuffer()); if (b.length > tope) throw Error('demasiado grande'); return b.toString('utf8'); };
+/* Muchos antivirus de Windows revisan la conexión con un certificado propio: Node solo se fía de él si se le dice que use los del sistema. */
+try { tls.setDefaultCACertificates?.([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]); } catch { /* Node antiguo: se queda con los suyos */ }
+const trae = async (url, tope = 6e7) => { const r = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'follow' }); if (!r.ok) throw Error(`respuesta ${r.status}`); const b = Buffer.from(await r.arrayBuffer()); if (b.length > tope) throw Error('demasiado grande'); return b.toString('utf8'); };
+const porque = (e, h) => { const k = e.cause?.code || e.cause?.message || '';
+  return /respuesta 4/.test(e.message) ? `${h} dice que esa dirección no existe (${e.message}). Copia la dirección secreta, no la pública.` : /respuesta/.test(e.message) ? `${h} ha fallado (${e.message}). Se vuelve a intentar solo.` : /no es un calendario/.test(e.message) ? 'Esa dirección abre una página web, no el calendario. Copia la que termina en basic.ics.'
+    : e.name === 'TimeoutError' ? `${h} no ha contestado a tiempo. Se vuelve a intentar solo.` : /fetch failed|terminated/.test(e.message) ? `Este ordenador no ha podido conectar con ${h}${k ? ` (${String(k).slice(0, 60)})` : ''}. Mira la conexión y el antivirus.` : `El calendario llega, pero no lo entiendo (${e.message.slice(0, 120)}).`; };
 const calendarios = async () => {
   if (!panel.calendarios.length) { if (evs.length) { evs = []; escribe('calendario.json', '[]'); cambia(); } return; }
   const sale = []; let bien = 0;
-  for (const c of panel.calendarios) try { sale.push(...M.eventos(await trae(c.url), ICAL, ahora().f)); c.error = ''; bien++; } catch (e) { c.error = /respuesta 4/.test(e.message) ? 'La dirección no funciona. Cópiala otra vez.' : 'No se ha podido leer ahora.'; }
+  for (const c of panel.calendarios) try { const l = M.eventos(await trae(c.url), ICAL, ahora().f); sale.push(...l); c.error = ''; c.citas = l.length; c.malas = l.malas; bien++; } catch (e) { c.error = porque(e, new URL(c.url).hostname); console.error(`Calendario: ${c.error}`); }
   if (bien < panel.calendarios.length && evs.length) return cambia(); /* si falla uno, se queda lo último bueno */
   const n = JSON.stringify(sale.sort((a, b) => a.ini < b.ini ? -1 : 1)); if (n !== JSON.stringify(evs)) { evs = JSON.parse(n); escribe('calendario.json', n); } estado.calendario = new Date().toISOString(); cambia();
 };
@@ -76,13 +82,13 @@ const cambiaPanel = j => {
   if (j.movs !== undefined) { if (!Array.isArray(j.movs) || j.movs.length > 60000 || !j.movs.every(m => m && FECHA.test(m.f) && Number.isFinite(m.i) && typeof m.c === 'string')) throw malo('Movimientos mal escritos.'); panel.movs = j.movs.map(({ f, i, c, d }) => ({ f, i, c: c.slice(0, 200), d: String(d || '').slice(0, 200) })); panel.traido = ahora().f; }
   if (j.reglas !== undefined) { if (!j.reglas || typeof j.reglas !== 'object') throw malo('Reglas mal escritas.'); panel.reglas = Object.fromEntries(Object.entries(j.reglas).filter(([k, c]) => k.length < 200 && Object.hasOwn(M.CATS, c))); }
   if (j.ciudad !== undefined) { if (j.ciudad && !Object.hasOwn(V.CIUDADES, j.ciudad)) throw malo('No conozco esa ciudad.'); if (panel.ciudad !== j.ciudad) { panel.ciudad = j.ciudad; tiempo = {}; estado.tiempo = ''; escribe('tiempo.json', '{}'); } }
-  if (j.masCalendario !== undefined) { let u; try { u = new URL(String(j.masCalendario).trim().replace(/^webcal:/i, 'https:')); } catch { throw malo('Eso no es una dirección.'); } if (u.protocol !== 'https:' && !process.env.PANEL_PRUEBA) throw malo('La dirección tiene que empezar por https.'); if (!panel.calendarios.some(c => c.url === u.href)) panel.calendarios.push({ url: u.href }); }
+  if (j.masCalendario !== undefined) { let u; try { u = new URL(String(j.masCalendario).trim().replace(/^webcal:/i, 'https:')); } catch { throw malo('Eso no es una dirección.'); } if (u.protocol !== 'https:' && !process.env.PANEL_PRUEBA) throw malo('La dirección tiene que empezar por https.'); if (u.hostname === 'calendar.google.com' && !/\.ics$/.test(u.pathname)) throw malo('Esa es la página del calendario, no su dirección secreta. La buena termina en basic.ics.'); if (!panel.calendarios.some(c => c.url === u.href)) panel.calendarios.push({ url: u.href }); }
   if (j.menosCalendario !== undefined) panel.calendarios.splice(+j.menosCalendario, 1);
   if (j.sinDudas) { dudas.length = 0; escribe('dudas.json', '[]'); }
   if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
-  guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined) return ronda();
+  guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined || j.otraVez) return ronda();
 };
-const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '' })) });
+const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '', citas: c.citas, malas: c.malas || 0 })) });
 
 const atiende = async (q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, met = q.method;

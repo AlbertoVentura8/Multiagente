@@ -171,19 +171,25 @@
 
   /* ── Calendario ── */
   const local = d => `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  /* Cita a cita: si una viene mal escrita se salta y se cuenta en «malas», en vez de perder el calendario entero. */
   const eventos = (texto, ICAL, hoy) => {
-    const raizC = new ICAL.Component(ICAL.parse(texto)), a = mas(hoy, -400), b = mas(hoy, 180), sale = [], excep = [];
-    for (const z of raizC.getAllSubcomponents('vtimezone')) { const t = new ICAL.Timezone(z); if (!ICAL.TimezoneService.has(t.tzid)) ICAL.TimezoneService.register(t.tzid, t); }
-    const mete = (t, i, f) => { const todoDia = i.isDate, ini = todoDia ? i.toString().slice(0, 10) : local(i.toJSDate()), fin = todoDia ? f.toString().slice(0, 10) : local(f.toJSDate()); if (ini.slice(0, 10) <= b && fin.slice(0, 10) >= a) sale.push({ t: String(t || 'Sin título').slice(0, 120), ini, fin, dia: todoDia }); };
-    const vivos = raizC.getAllSubcomponents('vevent').filter(c => c.getFirstPropertyValue('dtstart') && c.getFirstPropertyValue('status') !== 'CANCELLED').map(c => new ICAL.Event(c));
-    const base = new Map(vivos.filter(e => !e.isRecurrenceException()).map(e => [e.uid, e]));
-    for (const e of vivos) if (e.isRecurrenceException()) { if (base.has(e.uid)) base.get(e.uid).relateException(e); else excep.push(e); }
-    for (const e of [...base.values(), ...excep]) {
+    if (!/BEGIN:VCALENDAR/i.test(texto)) throw Error('no es un calendario');
+    const a = mas(hoy, -400), b = mas(hoy, 180), viejo = mas(a, -60).replace(/-/g, ''), sale = [], sueltas = [], base = new Map(); let malas = 0, primera = '';
+    const mal = x => { malas++; primera ||= String(x?.message || x).slice(0, 80); }, lee = (t, n) => new ICAL.Component(ICAL.parse(`BEGIN:VCALENDAR\r\n${t}\r\nEND:VCALENDAR`)).getFirstSubcomponent(n);
+    for (const t of texto.match(/^BEGIN:VTIMEZONE[^]*?^END:VTIMEZONE/gm) || []) try { const z = new ICAL.Timezone(lee(t, 'vtimezone')); if (!ICAL.TimezoneService.has(z.tzid)) ICAL.TimezoneService.register(z.tzid, z); } catch { /* sin ella se toma la hora tal cual */ }
+    for (const t of texto.match(/^BEGIN:VEVENT[^]*?^END:VEVENT/gm) || []) {
+      if (/^STATUS:CANCELLED/m.test(t) || (!/^(RRULE|RDATE|RECURRENCE-ID)/m.test(t) && (t.match(/^DTSTART[^:\n]*:(\d{8})/m)?.[1] || '9') < viejo)) continue;
+      try { const e = new ICAL.Event(lee(t, 'vevent')); if (!e.startDate) throw Error('sin fecha'); if (e.isRecurrenceException()) sueltas.push(e); else base.set(e.uid || `x${base.size}`, e); } catch (x) { mal(x); }
+    }
+    const mete = (t, i, f) => { const todoDia = i.isDate, ini = todoDia ? i.toString().slice(0, 10) : local(i.toJSDate()), fin = todoDia ? f.toString().slice(0, 10) : local(f.toJSDate()); if (/NaN/.test(ini + fin)) throw Error('fecha imposible'); if (ini.slice(0, 10) <= b && fin.slice(0, 10) >= a) sale.push({ t: String(t || 'Sin título').slice(0, 120), ini, fin, dia: todoDia }); };
+    const solas = sueltas.filter(e => { try { if (!base.has(e.uid)) return true; base.get(e.uid).relateException(e); } catch (x) { mal(x); } return false; });
+    for (const e of [...base.values(), ...solas]) try {
       if (!e.isRecurring()) { mete(e.summary, e.startDate, e.endDate); continue; }
       const it = e.iterator(); let n, v = 0;
-      while ((n = it.next()) && v++ < 20000) { if (iso(n.toJSDate()) > b) break; const o = e.getOccurrenceDetails(n); mete(o.item.summary, o.startDate, o.endDate); }
-    }
-    return sale.sort((x, y) => x.ini < y.ini ? -1 : 1);
+      while ((n = it.next()) && v++ < 20000) { const f = iso(n.toJSDate()); if (f > b) break; if (f < viejo.replace(/(....)(..)/, '$1-$2-')) continue; const o = e.getOccurrenceDetails(n); mete(o.item.summary, o.startDate, o.endDate); }
+    } catch (x) { mal(x); }
+    if (malas && !sale.length) throw Error(`no entiendo las citas: ${primera}`);
+    sale.sort((x, y) => x.ini < y.ini ? -1 : 1); sale.malas = malas; return sale;
   };
   const enDia = (evs, f) => evs.filter(e => e.dia ? e.ini <= f && (e.fin > f || e.ini === f) : e.ini.slice(0, 10) <= f && e.fin > `${f}T00:00`);
   const horas = (evs, f) => {

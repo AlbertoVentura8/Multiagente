@@ -8,7 +8,7 @@ const arranca = () => new Promise((ok, no) => { p = spawn(process.execPath, [pat
 const para = () => new Promise(ok => { p.on('exit', ok); p.kill(); });
 const pide = (r, o = {}) => fetch(base + r, { ...o, headers: { ...(o.sin ? {} : { Clave: CLAVE }), ...o.headers } }), diario = (t, h) => pide('/diario', { method: 'POST', body: t, headers: h }).then(r => r.text()), pon = j => pide('/api/datos', { method: 'PUT', body: JSON.stringify(j) }), datos = () => pide('/api/datos').then(r => r.json());
 before(async () => {
-  fuera = http.createServer((q, r) => { pedidos.push(q.url); if (q.url.startsWith('/v1')) { const h = hoy(); return r.end(JSON.stringify({ daily: { time: [h], temperature_2m_max: [11.4], temperature_2m_min: [2.6], precipitation_sum: [3.2] } })); } if (q.url === '/mal.ics') { r.statusCode = 404; return r.end(); } const f = hoy().replaceAll('-', ''); r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:${f}T093000\r\nDTEND:${f}T103000\r\nSUMMARY:Reunión\r\nEND:VEVENT\r\nEND:VCALENDAR`); });
+  fuera = http.createServer((q, r) => { pedidos.push(q.url); if (q.url.startsWith('/v1')) { const h = hoy(); return r.end(JSON.stringify({ daily: { time: [h], temperature_2m_max: [11.4], temperature_2m_min: [2.6], precipitation_sum: [3.2] } })); } if (q.url === '/mal.ics') { r.statusCode = 404; return r.end(); } if (q.url === '/web.ics') return r.end('<!doctype html><title>Inicia sesión</title>'); const f = hoy().replaceAll('-', ''); r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:${f}T093000\r\nDTEND:${f}T103000\r\nSUMMARY:Reunión\r\nEND:VEVENT\r\nEND:VCALENDAR`); });
   await new Promise(ok => fuera.listen(0, '127.0.0.1', ok)); await arranca(); CLAVE = fs.readFileSync(path.join(dir, 'clave'), 'utf8');
 });
 after(async () => { await para(); fuera.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -49,7 +49,11 @@ test('guarda extracto y reglas, y rechaza lo que no lo es', async () => {
 test('trae calendario y tiempo; si algo falla se queda lo último bueno', async () => {
   const b = `http://127.0.0.1:${fuera.address().port}`; await pon({ masCalendario: `${b}/mio.ics?secreto=1`, ciudad: 'Madrid' }); let d = await datos(); A.equal(d.evs[0].t, 'Reunión'); A.equal(d.evs[0].ini, `${hoy()}T09:30`); A.deepEqual(d.tiempo[hoy()], { max: 11.4, min: 2.6, llu: 3.2 }); A.ok(!JSON.stringify(d.calendarios).includes('secreto'), 'la dirección secreta no sale');
   A.match(await pide('/resumen').then(r => r.text()), /Lluvia, entre 3 y 11 grados\. Hoy tienes Reunión a las 09:30\./); A.ok(pedidos.some(x => x.includes('latitude=40.42')));
-  await pon({ masCalendario: `${b}/mal.ics` }); d = await datos(); A.equal(d.evs.length, 1); A.match(d.calendarios[1].error, /Cópiala otra vez/); await pon({ menosCalendario: 1 }); A.equal((await datos()).calendarios.length, 1);
+  await pon({ masCalendario: `${b}/mal.ics` }); d = await datos(); A.equal(d.evs.length, 1); A.match(d.calendarios[1].error, /secreta, no la pública/); await pon({ menosCalendario: 1 }); A.equal((await datos()).calendarios.length, 1);
+});
+test('dice por qué falla un calendario y rechaza la página de Google', async () => {
+  const b = `http://127.0.0.1:${fuera.address().port}`, r = await pon({ masCalendario: 'https://calendar.google.com/calendar/u/0?cid=abc' }); A.equal(r.status, 400); A.match(await r.text(), /termina en basic\.ics/); const n = (await datos()).calendarios.length;
+  for (const [u, m] of [[`${b}/web.ics`, /página web/], ['http://127.0.0.1:1/x.ics', /no ha podido conectar con 127\.0\.0\.1/]]) { await pon({ masCalendario: u }); const c = (await datos()).calendarios; A.match(c.at(-1).error, m); A.equal(c.at(-1).n, '127.0.0.1'); A.equal((await pon({ otraVez: true })).status, 200); await pon({ menosCalendario: n }); } A.equal((await datos()).calendarios[0].citas, 1);
 });
 test('entrar desde el móvil deja una galleta que no se puede leer ni usar desde otra web', async () => {
   A.equal((await pide('/entrar', { method: 'POST', body: 'mala', sin: true })).status, 401); const r = await pide('/entrar', { method: 'POST', body: `${CLAVE}\n`, sin: true, headers: { 'X-Forwarded-Proto': 'https' } }), g = r.headers.get('set-cookie'); A.equal(r.status, 200); for (const x of ['HttpOnly', 'SameSite=Strict', 'Secure']) A.ok(g.includes(x)); A.ok(!g.includes(CLAVE));
