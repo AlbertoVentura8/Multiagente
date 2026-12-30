@@ -1,5 +1,5 @@
 /* El panel en casa. Recibe lo que manda el iPhone, lo guarda en archivos de texto y sirve la página.
-   Sin dependencias: solo Node 18 o más nuevo. Escucha solo dentro de la propia Raspberry; Tailscale lo lleva al móvil cifrado. */
+   Sin dependencias: solo Node 18 o más nuevo. Escucha solo dentro del propio aparato (la Raspberry o un ordenador); Tailscale lo lleva al móvil cifrado. */
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,9 +13,10 @@ const pide = createRequire(import.meta.url); pide('./web/motor.js'); pide('./web
 fs.mkdirSync(DATOS, { recursive: true, mode: 0o700 });
 const en = f => path.join(DATOS, f), escribe = (f, t) => { const tmp = en(`${f}.${process.pid}.tmp`); fs.writeFileSync(tmp, t, { mode: 0o600 }); fs.renameSync(tmp, en(f)); };
 const lee = (f, si) => { try { return JSON.parse(fs.readFileSync(en(f), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') { console.error(`No se puede leer ${f}: ${e.message}. Se aparta y se sigue.`); fs.renameSync(en(f), en(`${f}.roto-${Date.now()}`)); } return si; } };
-if (!fs.existsSync(en('clave'))) escribe('clave', crypto.randomBytes(12).toString('base64url'));
+if (!fs.existsSync(en('clave'))) escribe('clave', Array.from({ length: 19 }, (_, i) => i % 5 === 4 ? '-' : 'abcdefghjkmnpqrstuvwxyz23456789'[crypto.randomInt(31)]).join('')); /* fácil de teclear en el móvil: sin mayúsculas ni letras que se confundan */
 const CLAVE = fs.readFileSync(en('clave'), 'utf8').trim(), firma = crypto.createHmac('sha256', CLAVE).update('panel').digest('base64url');
 
+const APARATO = (() => { try { return /raspberry/i.test(fs.readFileSync('/proc/device-tree/model', 'utf8')) ? 'raspberry' : 'ordenador'; } catch { return 'ordenador'; } })();
 const ahora = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return { f: M.iso(d), h: `${p(d.getHours())}:${p(d.getMinutes())}` }; };
 const panel = { v: 1, movs: [], reglas: {}, dias: [], ciudad: '', calendarios: [], traido: '', ...lee('panel.json', {}) }, dudas = lee('dudas.json', []);
 let apuntes = fs.existsSync(en('diario.txt')) ? V.juntar([], V.diario(fs.readFileSync(en('diario.txt'), 'utf8')).apuntes) : [];
@@ -28,7 +29,7 @@ const apunta = texto => {
   const { apuntes: l, mal } = V.diario(texto, ahora()), antes = new Set(apuntes.map(V.huella)), nuevos = l.filter(a => !antes.has(V.huella(a)) && antes.add(V.huella(a)));
   if (nuevos.length) { fs.appendFileSync(en('diario.txt'), nuevos.map(renglon).join(''), { mode: 0o600 }); apuntes = V.juntar(apuntes, nuevos); estado.apunte = new Date().toISOString(); escribe('estado.json', JSON.stringify(estado)); cambia(); }
   const raros = mal.filter(x => !/c[oó]digo|clave|contrase|\bpin\b|token/i.test(x) && !dudas.includes(x.slice(0, 200))); if (raros.length) { dudas.push(...raros.slice(-10).map(x => x.slice(0, 200))); dudas.splice(0, dudas.length - 10); escribe('dudas.json', JSON.stringify(dudas)); cambia(); }
-  return nuevos;
+  return { nuevos, raros };
 };
 const dec = n => String(Math.abs(n).toFixed(2)).replace('.', ',');
 const renglon = a => `${a.f}${a.h ? ` ${a.h}` : ''} | ${a.k === 'pago' ? `${a.banco ? 'Banco ' : ''}${a.i > 0 ? 'Has recibido ' : ''}${dec(a.i)} € | ${a.c}` : a.k === 'sitio' ? `${a.va ? 'Llego a' : 'Salgo de'} ${a.s}` : [a.de ? `Sueño ${a.de}-${a.a}` : a.sue ? `Sueño ${String(a.sue).replace('.', ',')}` : '', a.pas !== undefined ? `Pasos ${a.pas}` : '', a.pul ? `Pulso ${a.pul}` : '', a.ent ? `Entreno ${a.ent}` : ''].filter(Boolean).join(' · ')}\n`;
@@ -60,9 +61,15 @@ let fallos = []; const pasa = q => {
 };
 const cuerpo = (q, tope = 12e6) => new Promise((ok, no) => { const l = []; let n = 0; q.on('data', d => { n += d.length; if (n > tope) { no(Object.assign(Error('demasiado grande'), { cod: 413 })); q.destroy(); } else l.push(d); }); q.on('end', () => ok(Buffer.concat(l).toString('utf8'))); q.on('error', no); });
 const manda = (r, cod, t, tipo = 'text/plain; charset=utf-8', mas = {}) => { r.writeHead(cod, { ...SEGURO, 'Content-Type': tipo, 'Cache-Control': 'no-store', ...mas }); r.end(t); }, json = (r, x, mas) => manda(r, 200, JSON.stringify(x), 'application/json; charset=utf-8', mas);
+const junta = l => { /* campos sueltos: «importe» y «comercio» forman un pago; lo demás, una línea por campo */
+  const v = n => l.find(([k]) => n.test(k))?.[1], i = v(/^(importe|cantidad|amount)$/i), c = v(/^(comercio|tienda|merchant)$/i), una = x => String(x).replace(/\s+/g, ' ').trim();
+  return i !== undefined && c !== undefined ? `${una(i) || 'sin importe'} | ${una(c) || 'Sin nombre'}` : l.map(([, x]) => x).filter(x => typeof x === 'string' && x.trim()).join('\n');
+};
 const texto = (q, t) => { /* Atajos puede mandar el texto tal cual, un JSON o un formulario. */
-  const c = q.headers['content-type'] || '', limite = c.match(/boundary="?([^";]+)/)?.[1]; if (limite) return t.split(`--${limite}`).map(p => p.split(/\r?\n\r?\n/).slice(1).join('\n\n').trim()).filter(Boolean).join('\n');
-  if (/json/.test(c) || /^\s*[{[]/.test(t)) try { const j = JSON.parse(t); return typeof j === 'string' ? j : Object.values(j).filter(x => typeof x === 'string').join('\n'); } catch { /* era texto */ } if (/urlencoded/.test(c)) return [...new URLSearchParams(t).values()].join('\n') || t; return t;
+  const c = q.headers['content-type'] || '', limite = c.match(/boundary="?([^";]+)/)?.[1];
+  if (limite) return junta(t.split(`--${limite}`).map(p => { const [cab, ...x] = p.split(/\r?\n\r?\n/); return [cab.match(/\bname="([^"]*)"/i)?.[1] || '', x.join('\n\n').trim()]; }).filter(([n]) => n));
+  if (/json/.test(c) || /^\s*[{[]/.test(t)) try { const j = JSON.parse(t); return typeof j === 'string' ? j : junta(Object.entries(j)); } catch { /* era texto */ }
+  if (/urlencoded/.test(c)) return junta([...new URLSearchParams(t)]) || t; return t;
 };
 const FECHA = /^\d{4}-\d\d-\d\d$/, malo = t => Object.assign(Error(t), { cod: 400 });
 const cambiaPanel = j => {
@@ -75,7 +82,7 @@ const cambiaPanel = j => {
   if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
   guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined) return ronda();
 };
-const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '' })) });
+const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '' })) });
 
 const atiende = async (q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, met = q.method;
@@ -83,7 +90,8 @@ const atiende = async (q, r) => {
   if (p === '/entrar' && met === 'POST') { const c = (await cuerpo(q, 1e4)).trim(); q.headers.clave = c; q.headers.cookie = ''; if (!c || !pasa(q)) return manda(r, 401, 'Esa no es la clave.'); return manda(r, 200, 'Dentro.', undefined, { 'Set-Cookie': `panel=${firma}; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000${q.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` }); }
   if (/^\/(api\/|diario$|resumen$)/.test(p)) {
     if (!pasa(q)) return manda(r, 401, 'Falta la clave o no es esa.');
-    if (p === '/diario' && met === 'POST') { const n = apunta(texto(q, await cuerpo(q))); return manda(r, 200, V.aviso(todo(), n, ahora().f)); }
+    const h = String(q.headers['x-forwarded-host'] || q.headers.host || ''); if (/^[\w-]+(\.[\w-]+)*\.ts\.net$/i.test(h) && estado.direccion !== `https://${h}`) { estado.direccion = `https://${h}`; escribe('estado.json', JSON.stringify(estado)); cambia(); }
+    if (p === '/diario' && met === 'POST') { const { nuevos, raros } = apunta(texto(q, await cuerpo(q))); return manda(r, 200, !nuevos.length && raros.length ? `No lo entiendo: ${raros.at(-1).slice(0, 80)}` : V.aviso(todo(), nuevos, ahora().f)); }
     if (p === '/resumen' && met === 'GET') return manda(r, 200, V.parte(todo(), ahora().f));
     if (p === '/api/datos' && met === 'GET') return u.searchParams.get('v') === String(version) ? manda(r, 204) : json(r, vista());
     if (p === '/api/datos' && met === 'PUT') { let j; try { j = JSON.parse(await cuerpo(q)); } catch (e) { throw e.cod ? e : malo('No es JSON.'); } if (!j || typeof j !== 'object') throw malo('No es JSON.'); await cambiaPanel(j); return json(r, vista()); }
@@ -95,9 +103,10 @@ const atiende = async (q, r) => {
   let f; try { f = path.join(WEB, p === '/' ? 'index.html' : path.normalize(decodeURIComponent(p))); } catch { return manda(r, 404, 'No existe.'); }
   if (!f.startsWith(WEB + path.sep) || !TIPOS[path.extname(f)]) return manda(r, 404, 'No existe.');
   let b; try { b = fs.readFileSync(f); } catch { return manda(r, 404, 'No existe.'); }
-  if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', '<html lang="es" data-casa="1"').replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
+  if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', `<html lang="es" data-casa="${APARATO}"`).replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
   if (q.headers['if-none-match'] === et) return manda(r, 304, '', undefined, { ETag: et }); manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
 };
-const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en la Raspberry.'); }));
-s.listen(PUERTO, DONDE, () => { console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
+const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));
+s.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado. Puede que el panel ya esté abierto en otra ventana.` : e.message); process.exit(1); });
+s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } });
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

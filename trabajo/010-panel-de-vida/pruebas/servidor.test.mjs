@@ -26,6 +26,14 @@ test('entiende lo que mande Atajos: JSON, formulario y archivo', async () => {
   const f = new FormData(); f.append('archivo', new Blob([`${hoy()} 00:04 | 4 € | B\n`]), 'diario.txt'); A.match(await pide('/diario', { method: 'POST', body: f }).then(r => r.text()), /^4\s€, B\./);
   A.match(await pide('/diario', { method: 'POST', body: new URLSearchParams({ texto: `${hoy()} 00:05 | 5 € | C` }) }).then(r => r.text()), /^5\s€, C\./);
 });
+test('la prueba rápida del iPhone: importe y comercio en un formulario', async () => {
+  const dos = (i, c, F = URLSearchParams) => { const f = new F(); f.append('importe', i); f.append('comercio', c); return pide('/diario', { method: 'POST', body: f }).then(r => r.text()); }, n = (await datos()).apuntes.length;
+  A.match(await dos('6,10 €', 'Panadería Sol'), /^6,10\s€, Panadería Sol\./); A.match(await dos('€7.20', 'Bar\nLa Esquina', FormData), /^7,20\s€, Bar La Esquina\./); A.match(await dos('8,30', 'Kiosco', FormData), /^8,30\s€, Kiosco\./);
+  A.match(await diario(JSON.stringify({ comercio: 'Cine', importe: 9.4 }), { 'Content-Type': 'application/json' }), /^9,40\s€, Cine\./); A.equal(await dos('', 'Nada', FormData), 'No lo entiendo: sin importe | Nada'); await pon({ sinDudas: true }); A.equal((await datos()).apuntes.length, n + 4);
+});
+test('aprende su dirección cuando entran por Tailscale, y solo entonces', async () => {
+  const con = (h, sin) => pide('/resumen', { sin, headers: { 'X-Forwarded-Host': h } }); await con('casa.tail1.ts.net', true); await con('malo.example.com'); await con('x.ts.net.example.com'); A.equal((await datos()).direccion, ''); await con('casa.tail1.ts.net'); A.equal((await datos()).direccion, 'https://casa.tail1.ts.net');
+});
 test('lo guardado se vuelve a leer igual al reiniciar', async () => {
   await diario([`${hoy()} 01:00 | Banco Has recibido un Bizum de 15,50 € de Luis Pérez`, `${hoy()} 01:01 | 54,60 € | Abono Transportes`, `${hoy()} 01:02 | Sueño 23:40-07:10 · Pasos 8.312`, `${hoy()} 01:03 | Llego a Trabajo`, `${hoy()} 01:04 | Banco Compra de 9 € en Casa en Ruinas`, `${hoy()} 01:05 | Sueño 7,25`].join('\n'));
   const a = (await datos()).apuntes; await para(); await arranca(); A.deepEqual((await datos()).apuntes, a); A.equal(await diario(fs.readFileSync(path.join(dir, 'diario.txt'), 'utf8')), 'Nada nuevo.');
@@ -48,7 +56,7 @@ test('entrar desde el móvil deja una galleta que no se puede leer ni usar desde
   const c = g.split(';')[0]; A.equal((await pide('/api/datos', { sin: true, headers: { Cookie: c } })).status, 200); A.equal((await pide('/api/datos', { sin: true, method: 'PUT', body: '{}', headers: { Cookie: c, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
 });
 test('sirve la página y nada más', async () => {
-  const r = await pide('/', { sin: true }), t = await r.text(); A.equal(r.status, 200); A.match(t, /data-casa="1"/); A.match(t, /rel="manifest"/); A.match(r.headers.get('content-security-policy'), /script-src 'self'/); A.equal((await pide('/', { sin: true, headers: { 'If-None-Match': r.headers.get('etag') } })).status, 304);
+  const r = await pide('/', { sin: true }), t = await r.text(); A.equal(r.status, 200); A.match(t, /data-casa="(ordenador|raspberry)"/); A.match(t, /rel="manifest"/); A.match(r.headers.get('content-security-policy'), /script-src 'self'/); A.equal((await pide('/', { sin: true, headers: { 'If-None-Match': r.headers.get('etag') } })).status, 304);
   for (const x of ['/../servidor.mjs', '/%2e%2e/datos/clave', '/..%2fdatos%2fclave', '/%2e%2e%2fservidor.mjs', '/datos/clave', '/clave', '/motor', '/%00.js', '/%E0%A4%A']) { const q = await new Promise(ok => { const u = new URL(base); http.get({ host: u.hostname, port: u.port, path: x }, y => { let b = ''; y.on('data', d => b += d); y.on('end', () => ok([y.statusCode, b])); }); }); A.ok(q[0] >= 400 && !q[1].includes(CLAVE), `${x} ${q[0]}`); }
   A.equal((await pide('/motor.js', { sin: true })).status, 200); A.equal((await pide('/', { sin: true, method: 'DELETE' })).status, 405);
 });

@@ -49,7 +49,7 @@ El nombre de la Raspberry queda en un registro público de certificados, como el
 
 ## 4. Que el iPhone apunte solo
 
-En el panel, toca **Conexiones** y sigue **Qué tiene que hacer el iPhone**. Empieza por los dos primeros apartados y paga un café. Debe salir un aviso como «1,40 €, Cafetería. Hoy llevas 1,40 €».
+En el panel, toca **Conexiones** y sigue **Qué tiene que hacer el iPhone**. Empieza por la prueba rápida y paga un café. Debe salir un aviso como «1,40 €, Cafetería. Hoy llevas 1,40 €».
 
 Para probar sin iPhone, desde la Raspberry:
 
@@ -63,18 +63,15 @@ Eso apunta un céntimo de verdad. Para quitarlo, borra su línea en `~/panel-de-
 
 El mismo programa funciona sin la Raspberry. Solo recibe pagos con el ordenador encendido y sin suspender. Los que ocurran entretanto se quedan en el `diario.txt` del iPhone y entran con el siguiente pago.
 
-1. Instala [Node](https://nodejs.org) (la versión LTS).
-2. Descarga [el código en un zip](https://github.com/AlbertoVentura8/Multiagente/archive/refs/heads/claude/cool-goodall-m54sc9.zip), descomprímelo y abre una terminal en `trabajo/010-panel-de-vida`.
-3. Arráncalo y deja la ventana abierta:
+1. Instala [Node](https://nodejs.org), la versión LTS.
+2. Descarga [el código en un zip](https://github.com/AlbertoVentura8/Multiagente/archive/refs/heads/claude/cool-goodall-m54sc9.zip) y descomprímelo. El panel está dentro, en `trabajo/010-panel-de-vida`.
+3. Abre una terminal, escribe `node` y un espacio, arrastra a la ventana el archivo `arrancar.mjs` y pulsa Intro.
 
-```bash
-node servidor.mjs
-```
+Se abre el panel en el navegador y la terminal enseña tu clave. Después te va diciendo qué falta para conectar el iPhone. Deja esa ventana abierta.
 
-4. Abre <http://127.0.0.1:8420> y escribe la clave, que está en el archivo `datos/clave`.
-5. Para el iPhone, sigue el paso 3 de arriba con Tailscale en el ordenador, sin `sudo`. En Windows, desde una terminal de administrador.
+Los datos quedan en la carpeta `panel-de-vida` de tu usuario. Para actualizar el programa, descarga otro zip y repite el paso 3.
 
-Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de tu carpeta `datos` a `~/panel-de-vida/datos` y reinicia con `sudo systemctl restart panel-de-vida`. La clave es la misma. Solo cambia la dirección en el atajo «Apuntar en casa».
+Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de tu carpeta `panel-de-vida/datos` a `~/panel-de-vida/datos` y reinicia con `sudo systemctl restart panel-de-vida`. La clave es la misma. Solo cambia la dirección en los atajos del iPhone.
 
 ## Qué ve y qué no
 
@@ -98,12 +95,13 @@ Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y c
 
 ## Para quien toque el código
 
-`web/` es la misma página que se ve como artefacto en Claude. Con la Raspberry, el servidor le pone `data-casa="1"` y entonces lee y escribe en ella; sin ella, guarda en el navegador.
+`web/` es la misma página que se ve como artefacto en Claude. Con la Raspberry, o con un ordenador, el servidor le pone `data-casa` y entonces lee y escribe en él; sin servidor, guarda en el navegador.
 
 - `web/motor.js`: extractos, categorías, gastos fijos, semanas y calendario.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
 - `web/demo.js`: datos inventados para el ejemplo.
 - `servidor.mjs`: recibe, guarda y sirve. Sin dependencias.
+- `arrancar.mjs`: lo mismo en un ordenador, con guía para conectar el iPhone.
 
 ```bash
 TZ=Europe/Madrid node --test pruebas/*.test.*js
