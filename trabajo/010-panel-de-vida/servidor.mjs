@@ -60,6 +60,8 @@ const cielo = async () => {
   const j = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${c[0]}&longitude=${c[1]}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`)), d = j.daily;
   d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; }); escribe('tiempo.json', JSON.stringify(tiempo)); estado.tiempo = new Date().toISOString(); cambia();
 };
+/* Una copia limpia en gastos.csv, para abrirla con Excel o Power BI. Si está abierta en otro programa, Windows no deja cambiarla: se intenta al minuto siguiente. */
+let escrita = 0; const limpio = () => { if (escrita === version) return; const v = version; try { escribe('gastos.csv', V.hojaCsv(todo(), ahora().f)); escrita = v; } catch { fs.rmSync(en(`gastos.csv.${process.pid}.tmp`), { force: true }); } };
 /* ── El archivo del iPhone en iCloud: guarda los pagos aunque este ordenador esté apagado. iCloud lo trae aquí y se mira cada minuto. ── */
 const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? [path.join(os.homedir(), 'iCloudDrive')] : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
 const nube = { hay: false, carpeta: false, mirado: '', error: '' }; let ruta = '', marca = '', mirando = false;
@@ -94,7 +96,7 @@ const manda = (r, cod, t, tipo = 'text/plain; charset=utf-8', mas = {}) => { r.w
 const cifra = s => { const n = M.numero(/^\D*\d{1,3}(,\d{3})+\D*$/.test(s) ? s.replace(/,/g, '') : s); return n === null ? s : `${n.toFixed(2).replace('.', ',')} €`; };
 const junta = l => { /* el corrector en inglés cambia «importe» por «import». Campos sueltos: «importe» y «comercio» forman un pago; lo demás, una línea por campo */
   const v = n => l.find(([k]) => n.test(k))?.[1], i = v(/^(importe?|cantidad|amount)$/i), c = v(/^(comm?erci?[oe]|tienda|merchant)$/i), una = x => String(x).replace(/\s+/g, ' ').trim();
-  return i !== undefined && c !== undefined ? `${cifra(una(i)) || 'sin importe'} | ${una(c) || 'Sin nombre'}` : l.map(([, x]) => x).filter(x => typeof x === 'string' && x.trim()).join('\n');
+  return i !== undefined && c !== undefined ? !una(i) && !una(c) ? '' : `${cifra(una(i)) || 'sin importe'} | ${una(c) || 'Sin nombre'}` : l.map(([, x]) => x).filter(x => typeof x === 'string' && x.trim()).join('\n');
 };
 const texto = (q, t) => { /* Atajos puede mandar el texto tal cual, un JSON o un formulario. */
   const c = q.headers['content-type'] || '', limite = c.match(/boundary="?([^";]+)/)?.[1];
@@ -122,11 +124,12 @@ const atiende = async (q, r) => {
   if (/^\/(api\/|diario$|resumen$)/.test(p)) {
     if (!pasa(q)) return manda(r, 401, 'Falta la clave o no es esa.');
     const h = String(q.headers['x-forwarded-host'] || q.headers.host || ''); if (/^[\w-]+(\.[\w-]+)*\.ts\.net$/i.test(h) && estado.direccion !== `https://${h}`) { estado.direccion = `https://${h}`; escribe('estado.json', JSON.stringify(estado)); cambia(); }
-    if (p === '/diario' && met === 'POST') { const { nuevos, raros } = apunta(texto(q, await cuerpo(q))); return manda(r, 200, !nuevos.length && raros.length ? `No lo entiendo: ${raros.at(-1).slice(0, 80)}` : V.aviso(todo(), nuevos, ahora().f)); }
+    if (p === '/diario' && met === 'POST') { const t = texto(q, await cuerpo(q)); if (!t.trim()) return manda(r, 200, 'Prueba recibida. No hay ningún pago, así que no apunto nada.'); const { nuevos, raros } = apunta(t); return manda(r, 200, !nuevos.length && raros.length ? `No lo entiendo: ${raros.at(-1).slice(0, 80)}` : V.aviso(todo(), nuevos, ahora().f)); }
     if (p === '/resumen' && met === 'GET') return manda(r, 200, V.parte(todo(), ahora().f));
     if (p === '/api/datos' && met === 'GET') return u.searchParams.get('v') === String(version) ? manda(r, 204) : json(r, vista());
     if (p === '/api/datos' && met === 'PUT') { let j; try { j = JSON.parse(await cuerpo(q)); } catch (e) { throw e.cod ? e : malo('No es JSON.'); } if (!j || typeof j !== 'object') throw malo('No es JSON.'); await cambiaPanel(j); return json(r, vista()); }
     if (p === '/api/clave' && met === 'GET') return manda(r, 200, CLAVE);
+    if (p === '/api/gastos.csv' && met === 'GET') return manda(r, 200, V.hojaCsv(todo(), ahora().f), 'text/csv; charset=utf-8');
     if (p === '/api/copia' && met === 'GET') return json(r, { ...panel, calendarios: [], diario: apuntes.map(renglon).join('') });
     return manda(r, 404, 'No existe.');
   }
@@ -139,5 +142,5 @@ const atiende = async (q, r) => {
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));
 s.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado. Puede que el panel ya esté abierto en otra ventana.` : e.message); process.exit(1); });
-s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } archivo(); setInterval(archivo, +(process.env.PANEL_CADA || 6e4)); });
+s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } const minutero = () => archivo().catch(e => console.error(`iCloud: ${e.message}`)).then(limpio); minutero(); setInterval(minutero, +(process.env.PANEL_CADA || 6e4)); });
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

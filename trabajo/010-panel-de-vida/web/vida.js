@@ -59,7 +59,8 @@
     return { k: 'pago', f, h, i: ENTRA.test(t.slice(0, d.index)) || /^\s*(recibid|devuelt|de devoluci)/i.test(t.slice(d.index + d[0].length)) ? n : -n, c: comercio(t, d.index, d.index + d[0].length) || 'Pago', ...(banco && { banco }) };
   };
   const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
-  const diario = (texto, cuando) => { const sale = [], mal = []; for (const l of String(texto).split(/\r?\n/)) { if (!l.trim()) continue; const a = linea(l, cuando); if (a) sale.push(a); else mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,]/.test(sello(t)?.resto ?? t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
+  const diario = (texto, cuando) => { const sale = [], mal = []; for (const l of String(texto).split(/\r?\n/)) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else mal.push(l.trim()); } return { apuntes: sale, mal }; };
   const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
 
   /* ── Pagos al momento y extracto: el mismo gasto no cuenta dos veces ── */
@@ -212,6 +213,12 @@
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'], MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const eurC = n => M.eur(n, Number.isInteger(n) ? 0 : 2), frase = r => !r.banda ? '' : Math.abs(r.dif) < Math.max(10, r.normal * .05) ? 'Este mes vas como siempre.' : `Este mes vas ${M.eur(Math.abs(r.dif))} por ${r.dif > 0 ? 'encima' : 'debajo'} de lo normal.`;
   const reune = (e, hoy) => { const c = conciliar(e.movs || [], e.apuntes || []), P = M.preparar(c.l, e.reglas || {}); return { ...c, P, hoy }; };
+  /* Para llevárselo a Excel, Power BI o una base de datos: una fila por movimiento, ya limpio y sin repetidos. Punto y coma y coma decimal, como lo espera un Excel en español. */
+  const hojaCsv = (e, hoy) => {
+    const q = x => { const s = String(x ?? '').replace(/[\r\n]+/g, ' '), t = /^[=+@\t]|^-(?!\d)/.test(s) ? `'${s}` : s; return /[;"]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const filas = reune(e, hoy).P.l.map(m => [m.f, m.h || '', m.i.toFixed(2).replace('.', ','), M.nombre(m.c), M.CATS[m.cat] || m.cat, m.i > 0 ? 'Ingreso' : m.fijo ? 'Fijo' : 'Día a día', m.solo ? 'iPhone' : m.vivo ? 'iPhone y banco' : 'Banco', m.vivo && !m.solo ? m.banco : m.c]);
+    return '\ufeff' + [['fecha', 'hora', 'importe', 'comercio', 'categoria', 'tipo', 'origen', 'texto_original'], ...filas].map(l => l.map(q).join(';') + '\r\n').join('');
+  };
   const aviso = (e, nuevos, hoy) => {
     const pagos = nuevos.filter(a => a.k === 'pago'); if (!pagos.length) return nuevos.length ? 'Apuntado.' : 'Nada nuevo.';
     const { P } = reune(e, hoy), g = -P.l.filter(m => m.f === hoy && m.i < 0 && !m.fijo && m.cat !== 'nada').reduce((a, m) => a + m.i, 0), u = pagos.at(-1);
@@ -227,5 +234,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { linea, diario, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);

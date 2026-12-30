@@ -47,6 +47,10 @@ test('recoge los pagos del archivo de iCloud y no cuenta dos veces los que ya ll
   let d = await espera(d => son(d, 'Ordenador Apagado').length === 3, 'no llegan'); A.equal(son(d, 'Café Nube').length, 1); A.deepEqual(son(d, 'Ordenador Apagado').map(a => [a.f, a.h, a.i]), [['2026-12-04', '09:05', -8.1], ['2026-12-05', '21:07', -8.2], ['2026-12-05', '21:09', -8.2]]); A.ok(d.dudas.includes('esto no es nada'));
   await pon({ sinDudas: true }); pon1('6 Dec 2026 at 10:00 | €9.10 | Otro Día\n'); d = await espera(d => son(d, 'Otro Día').length === 1, 'no sigue leyendo'); A.deepEqual(d.dudas, []); const n = d.apuntes.length; await para(); await arranca(); await new Promise(o => setTimeout(o, 200)); d = await datos(); A.equal(d.apuntes.length, n); A.deepEqual(d.dudas, []); A.equal(d.nube.hay, true);
 });
+test('el atajo probado a mano no apunta nada, y gastos.csv está siempre al día', async () => {
+  const f = new FormData(); f.append('importe', ''); f.append('comercio', ''); const n = (await datos()).apuntes.length; A.match(await pide('/diario', { method: 'POST', body: f }).then(r => r.text()), /^Prueba recibida/); const d = await datos(); A.equal(d.apuntes.length, n); A.deepEqual(d.dudas, []);
+  await diario(`${hoy()} 00:40 | 6,66 € | Tabla`); await new Promise(o => setTimeout(o, 250)); const t = fs.readFileSync(path.join(dir, 'gastos.csv'), 'utf8'); A.match(t, /;00:40;-6,66;Tabla;/); A.equal((await pide('/api/gastos.csv', { sin: true })).status, 401); const r = await pide('/api/gastos.csv'); A.match(r.headers.get('content-type'), /csv/); A.equal(Buffer.from(await r.arrayBuffer()).toString('utf8'), t);
+});
 test('aprende su dirección cuando entran por Tailscale, y solo entonces', async () => {
   const con = (h, sin) => pide('/resumen', { sin, headers: { 'X-Forwarded-Host': h } }); await con('casa.tail1.ts.net', true); await con('malo.example.com'); await con('x.ts.net.example.com'); A.equal((await datos()).direccion, ''); await con('casa.tail1.ts.net'); A.equal((await datos()).direccion, 'https://casa.tail1.ts.net');
 });

@@ -96,3 +96,11 @@ test('una cita rota no tira el calendario, y una página web no pasa por calenda
 test('fechas como las escribe el iPhone en inglés y en español', () => {
   for (const [t, f, h] of [['30 Dec 2026 at 18:31', '2026-12-30', '18:31'], ['30 Dec 2026, 18:31', '2026-12-30', '18:31'], ['Dec 30, 2026 at 6:31\u202fPM', '2026-12-30', '18:31'], ['January 2, 2027 at 12:05 AM', '2027-01-02', '00:05'], ['30 dic 2026, 18:31', '2026-12-30', '18:31'], ['2 de enero de 2027, 8:05', '2027-01-02', '08:05'], ['30/12/2026, 18:31', '2026-12-30', '18:31'], ['1 Aug 2026 at 7:00 p.m.', '2026-08-01', '19:00']]) { const a = V.linea(`${t} | €1.40 | Bar PM`); A.deepEqual([a?.f, a?.h, a?.i, a?.c], [f, h, -1.4, 'Bar PM'], t); }
 });
+test('una prueba sin pago se ignora; un pago sin importe se enseña', () => {
+  const r = V.diario('30 Dec 2026 at 18:43| |\n30 Dec 2026 at 18:43|  | \n2026-12-30 18:44 | | \n | \n30 Dec 2026 at 19:46| 23,90 €| Tienda Grande\n30 Dec 2026 at 21:20| | Bar Sin Importe', {}); A.deepEqual(r.apuntes.map(a => [a.h, a.i, a.c]), [['19:46', -23.9, 'Tienda Grande']]); A.deepEqual(r.mal, ['30 Dec 2026 at 21:20| | Bar Sin Importe']);
+});
+test('la tabla CSV sale limpia y se vuelve a leer igual', () => {
+  const e = { movs: [{ f: '2026-12-01', i: -650, c: 'ALQUILER; piso "A"' }, { f: '2026-12-02', i: 1800.5, c: 'NOMINA' }, { f: '2026-12-03', i: -3.2, c: '=HIPERVINCULO(1)' }], apuntes: V.diario('2026-12-30 19:46 | 23,90 € | Hipercor', {}).apuntes }, t = V.hojaCsv(e, HOY), l = t.slice(1).trimEnd().split('\r\n');
+  A.equal(t[0], '\ufeff'); A.equal(l[0], 'fecha;hora;importe;comercio;categoria;tipo;origen;texto_original'); A.equal(l.length, 5); A.match(l[4], /^2026-12-30;19:46;-23,90;Hipercor;Supermercado;Día a día;iPhone;Hipercor$/); A.ok(l[1].endsWith(';"ALQUILER; piso ""A"""'), l[1]); A.ok(l[3].endsWith(";'=HIPERVINCULO(1)"), l[3]); A.match(l[2], /;1800,50;.*;Ingreso;Banco;/);
+  const v = M.csv(t); A.equal(v.length, 5); A.ok(v.every(x => x.length === 8)); A.equal(M.numero(v[4][2]), -23.9);
+});
