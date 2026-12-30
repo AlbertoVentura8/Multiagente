@@ -61,8 +61,7 @@
     if (!d) {
       const v = {}; let x;
       if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
-      else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)(?::\d\d)?/))) v.sue = red(+x[1] + x[2] / 60);
-      else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d+(?:[.,]\d+)?)\s*(?:h(?:oras?)?\s*(?:y\s*)?(\d{1,2})?)?/))) { const n = numero(x[1]) + (x[2] ? +x[2] / 60 : 0); v.sue = red(n > 24 ? n / 60 : n); }
+      else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d.*?)(?=pasos|pulso|latidos|entreno|ejercicio|·|$)/))) v.sue = red(dura(/pasos(?!\D{0,8}\d)/.test(p) ? x[1].replace(/\s\d[\d.,]*\s*$/, '') : x[1]));
       const ayer = /pasos (de )?ayer/.test(p); if ((x = p.replace(/pasos (de )?ayer/, 'pasos').match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
       if ((x = p.match(/(?:pulso|latidos)[^\d]{0,4}(\d{2,3})/))) v.pul = +x[1];
       if ((x = p.match(/(?:entreno|ejercicio)[^\d]{0,4}(\d{1,3})/))) v.ent = +x[1];
@@ -77,10 +76,12 @@
     if (banco && !suyo && !/bizum/.test(p)) { c = deBanco(t, d.index, fin); if (/\b(sent|received|enviad[oa]|recibid[oa]|transfer)/.test(p) && !/refund|reembols|devoluci|interest|interes|nomina|salary/.test(p)) c = `Transferencia ${i > 0 ? 'de' : 'a'} ${c || 'otra cuenta'}`; else if (!c && !HECHO.test(p)) return null; } else c = comercio(t, d.index, fin);
     return { k: 'pago', f, h, i, c: c || 'Pago', ...(banco && { banco }), ...(b && { b }) };
   };
+  /* El sueño llega como lo escriba Atajos: «7:12:30», «7 h 12 min», «7 hr, 12 min», «432 min», «25920» segundos, o un trozo por fase, que se suman. */
+  const dura = t => { let h = 0, suelto = 0, traH = false; for (const x of plano(t).matchAll(/(\d{1,2}):(\d\d)(?::(\d\d))?|(\d+(?:[.,]\d+)*)\s*(h(?:oras?|rs?|ours?)?\b|m(?:in(?:utos?|utes?|s)?)?\b|s(?:eg(?:undos?)?|ec(?:onds?|s)?)?\b)?/g)) { if (x[1]) { h += +x[1] + x[2] / 60 + (x[3] || 0) / 3600; continue; } const mil = /^\d{2,3}[.,]\d{3}$/.test(x[4]) && x[5]?.[0] !== 'h', n = mil ? +x[4].replace(/\D/g, '') : numero(x[4]) || 0, u = x[5]?.[0] || (traH && n < 60 ? 'm' : ''); h += u === 'h' ? n : u === 'm' ? n / 60 : u === 's' ? n / 3600 : 0; if (!u) suelto += n; traH = u === 'h'; } return h + (suelto > 1440 ? suelto / 3600 : suelto > 24 ? suelto / 60 : suelto); };
   const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
   const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(prefijo(sello(t)?.resto ?? t).t); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago */
   /* El aviso de un banco puede traer varias líneas: la fecha solo va en la primera. */
-  const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && sello(u) && !sello(x)) l[l.length - 1] += ` | ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
+  const diario = (texto, cuando) => { const sale = [], mal = [], DE = /[|]\s*banco\b/i, FASE = /[|]\s*sue(?:ñ|n\u0303?)o\b/i; for (const l of String(texto).split(/\r?\n/).reduce((l, x) => { const u = l.at(-1); if (u && x.trim() && DE.test(u) && sello(u) && !sello(x)) l[l.length - 1] += ` | ${x.trim()}`; else if (u && FASE.test(u) && sello(u) && !sello(x) && /^\s*\d[\d:.,\s]*[a-z]*[\d\s,a-z]*$/i.test(x)) l[l.length - 1] += ` + ${x.trim()}`; else l.push(x); return l; }, [])) { if (vacia(l)) continue; const a = linea(l, cuando); if (a) sale.push(a); else if (!/^\s*banco\b/i.test(sello(l)?.resto ?? l) || !callado(l)) mal.push(l.trim()); } return { apuntes: sale, mal }; };
   /* Un aviso pegado a mano se lee igual que si llegara de la app del banco. */
   const pegado = t => { const l = String(t).split(/\r?\n/).filter(x => x.trim() && (/€|\beur/i.test(x) || !CALLA.test(x))), eu = x => /€|\beur/i.test(x), raro = x => sello(x) || /\||^\s*banco\b/i.test(x); return l.some(raro) || !l.some(eu) ? t : l.filter(eu).length === 1 ? `Banco ${l.map(x => x.trim()).join(' | ')}` : l.map(x => eu(x) ? `Banco ${x.trim()}` : x).join('\n'); };
   const juntar = (a, b) => { const v = new Set(a.map(huella)); return [...a, ...b.filter(x => !v.has(huella(x)) && v.add(huella(x)))].sort((x, y) => x.f + x.h < y.f + y.h ? -1 : 1); };
@@ -128,7 +129,8 @@
   const NUBE = { 0: ['despejado', 0], 1: ['casi despejado', 1], 2: ['con nubes y claros', 2], 3: ['nublado', 3], 45: ['con niebla', 'n'], 48: ['con niebla', 'n'], 51: ['con llovizna', 'l'], 53: ['con llovizna', 'l'], 55: ['con llovizna', 'l'], 56: ['con llovizna helada', 'l'], 57: ['con llovizna helada', 'l'], 61: ['con lluvia débil', 'l'], 63: ['con lluvia', 'l'], 65: ['con lluvia fuerte', 'l'], 66: ['con lluvia helada', 'l'], 67: ['con lluvia helada', 'l'], 71: ['con nieve débil', 's'], 73: ['con nieve', 's'], 75: ['con mucha nieve', 's'], 77: ['con nieve', 's'], 80: ['con chubascos', 'l'], 81: ['con chubascos', 'l'], 82: ['con chubascos fuertes', 'l'], 85: ['con nieve', 's'], 86: ['con nieve', 's'], 95: ['con tormenta', 't'], 96: ['con tormenta y granizo', 't'], 99: ['con tormenta y granizo', 't'] };
   const nube = k => NUBE[k] || null;
   /* A qué hora empieza a llover, a partir de una. Hace falta una probabilidad de más de la mitad y que el parte diga lluvia. */
-  const lluvia = (t, desde = 0) => { if (!t?.p) return null; const moja = h => t.p[h] >= 50 && ['l', 's', 't'].includes(nube(t.k?.[h])?.[1] ?? 'l'); let a = desde; while (a < 24 && !moja(a)) a++; if (a > 23) return null; let b = a; while (b < 24 && moja(b)) b++; return { a, b, p: Math.max(...t.p.slice(a, b)), que: nube(t.k?.[a])?.[1] === 's' ? 'nieve' : 'lluvia' }; };
+  const moja = (t, h) => !!t?.p && t.p[h] >= 50 && ['l', 's', 't'].includes(nube(t.k?.[h])?.[1] ?? 'l');
+  const lluvia = (t, desde = 0) => { if (!t?.p) return null; let a = desde; while (a < 24 && !moja(t, a)) a++; if (a > 23) return null; let b = a; while (b < 24 && moja(t, b)) b++; return { a, b, p: Math.max(...t.p.slice(a, b)), que: nube(t.k?.[a])?.[1] === 's' ? 'nieve' : 'lluvia' }; };
 
   /* ── El cuerpo: anoche, la semana y si se nota ── */
   const cuerpo = (apuntes, hoy) => {
@@ -244,6 +246,12 @@
     const vistos = new Set(); return r.sort((a, b) => b.peso - a.peso).filter(x => { const k = plano(x.n); return !vistos.has(k) && vistos.add(k); }).slice(0, 5);
   };
 
+  /* Con quién quedas, según los títulos de la agenda: «Cena con Marta». Cuántos días hace de la última vez y cuándo es la próxima. */
+  const personas = (evs, hoy) => {
+    const g = new Map(); for (const e of evs) { const f = e.ini.slice(0, 10), p = e.t.match(/\bcon\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)(?:\s+y\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+))?/); if (p && f >= mas(hoy, -365)) for (const n of [p[1], p[2]]) if (n) { const x = g.get(plano(n)) || { n, veces: 0, ultimo: '', proximo: '' }; if (f <= hoy) { x.veces++; if (f > x.ultimo) x.ultimo = f; } else if (!x.proximo || f < x.proximo) x.proximo = f; g.set(plano(n), x); } }
+    return [...g.values()].filter(x => x.ultimo).map(x => ({ ...x, van: entre(x.ultimo, hoy) })).sort((a, b) => b.van - a.van || b.veces - a.veces);
+  };
+
   /* ── El año ── */
   const anuario = (P, t, a) => {
     const l = P.l.filter(m => m.f.startsWith(a) && m.cat !== 'nada'), sal = l.filter(m => m.i < 0), dd = sal.filter(m => !m.fijo), dias = t.filter(x => x.f.startsWith(a)), con = dias.filter(x => x.g !== undefined);
@@ -292,5 +300,5 @@
       y ? y.tipo === 'persona' ? `Hace ${y.van} días que no ves a ${y.n}.` : `Quizá toque ${y.n}: sueles ir cada ${y.cada} días y han pasado ${y.van}.` : ''].filter(Boolean).join(' ');
   };
 
-  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, saldo, nube, lluvia, cuerpo, cuentas, salud, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
+  raiz.Vida = { CALLA, linea, diario, pegado, juntar, huella, conciliar, cobertura, unDia, ritmo, tabla, costumbre, patrones, prueba, ciclos, anuario, sol, luna, CIUDADES, saldo, nube, lluvia, moja, personas, cuerpo, cuentas, salud, reune, hojaCsv, aviso, parte, DIAS, MES, cuantil, media, red, min, hm, horas, pasos };
 })(globalThis);

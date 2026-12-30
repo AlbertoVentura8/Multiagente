@@ -48,21 +48,35 @@ const trae = async (url, tope = 6e7) => { const r = await fetch(url, { signal: A
 const porque = (e, h) => { const k = e.cause?.code || e.cause?.message || '';
   return /respuesta 4/.test(e.message) ? `${h} dice que esa dirección no existe (${e.message}). Copia la dirección secreta, no la pública.` : /respuesta/.test(e.message) ? `${h} ha fallado (${e.message}). Se vuelve a intentar solo.` : /no es un calendario/.test(e.message) ? 'Esa dirección abre una página web, no el calendario. Copia la que termina en basic.ics.'
     : e.name === 'TimeoutError' ? `${h} no ha contestado a tiempo. Se vuelve a intentar solo.` : /fetch failed|terminated/.test(e.message) ? `Este ordenador no ha podido conectar con ${h}${k ? ` (${String(k).slice(0, 60)})` : ''}. Mira la conexión y el antivirus.` : `El calendario llega, pero no lo entiendo (${e.message.slice(0, 120)}).`; };
-const calendarios = async () => {
+/* Cada lectura baja el calendario entero. Si es igual que la anterior no se vuelve a procesar ni se avisa al móvil; la hora de descarga (DTSTAMP) no cuenta como cambio. */
+const leidos = new Map(); let leido = 0, seguidos = 0, leyendo = null;
+const leeCalendarios = async forzado => {
   if (!panel.calendarios.length) { if (evs.length) { evs = []; escribe('calendario.json', '[]'); cambia(); } return; }
-  const sale = []; let bien = 0;
-  for (const c of panel.calendarios) try { const l = M.eventos(await trae(c.url), ICAL, ahora().f); sale.push(...l); c.error = ''; c.citas = l.length; c.malas = l.malas; bien++; } catch (e) { c.error = porque(e, new URL(c.url).hostname); console.error(`Calendario: ${c.error}`); }
-  if (bien < panel.calendarios.length && evs.length) return cambia(); /* si falla uno, se queda lo último bueno */
-  const n = JSON.stringify(sale.sort((a, b) => a.ini < b.ini ? -1 : 1)); if (n !== JSON.stringify(evs)) { evs = JSON.parse(n); escribe('calendario.json', n); } estado.calendario = new Date().toISOString(); cambia();
+  const sale = [], foto = () => JSON.stringify(panel.calendarios.map(c => [c.error, c.citas, c.malas, c.tardo])), antes = foto(), previa = leido; let faltan = 0, mal = 0; leido = Date.now();
+  for (const c of [...panel.calendarios]) { const g = leidos.get(c.url); try {
+    const t = await trae(c.url), m = crypto.createHash('sha1').update(ahora().f).update(t.replace(/^DTSTAMP[^\n]*\n/gm, '')).digest('hex');
+    if (g?.m !== m) { const l = M.eventos(t, ICAL, ahora().f), u = [...t.matchAll(/^LAST-MODIFIED:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/gm)].map(x => `${x[1]}-${x[2]}-${x[3]}T${x[4]}:${x[5]}:${x[6]}Z`).sort().at(-1) || '';
+      if (g?.u && u > g.u && Date.now() - previa < 4e5) c.tardo = Math.max(0, Math.round((Date.now() - Date.parse(u)) / 6e4)); /* desde que se cambió la cita hasta que ha llegado aquí */
+      leidos.set(c.url, { m, l, u }); c.citas = l.length; c.malas = l.malas; }
+    sale.push(...leidos.get(c.url).l); c.error = ''; c.fallos = 0;
+  } catch (e) { mal++; c.fallos = (c.fallos || 0) + 1; if (g) sale.push(...g.l); else faltan++; if (forzado || !g || c.fallos >= 3) { const x = porque(e, new URL(c.url).hostname); if (x !== c.error) console.error(`Calendario: ${x}`); c.error = x; } } } /* un corte suelto no se enseña */
+  seguidos = mal ? seguidos + 1 : 0; if (!mal) estado.calendario = new Date().toISOString();
+  if (!(faltan && evs.length)) { const n = JSON.stringify(sale.sort((a, b) => a.ini < b.ini ? -1 : 1)); if (n !== JSON.stringify(evs)) { evs = JSON.parse(n); escribe('calendario.json', n); cambia(); } } /* si falla uno, se queda lo último bueno */
+  if (foto() !== antes) cambia();
 };
-/* Lo diario se guarda un año; lo de cada hora, solo de hoy en adelante, que es cuando sirve. Si falta algún dato, se pinta lo que haya. */
+const calendarios = forzado => { if (leyendo && !forzado) return leyendo; const p = (leyendo || Promise.resolve()).catch(() => {}).then(() => leeCalendarios(forzado)).finally(() => { if (leyendo === p) leyendo = null; }); return leyendo = p; };
+/* Con el panel abierto, cada minuto; al abrirlo, en el acto; si no lo mira nadie, cada cinco. Si falla, se espera cada vez más, hasta un cuarto de hora. */
+const CADA = +(process.env.PANEL_CAL || 6e4), SOLO = !process.env.PANEL_PRUEBA || !!process.env.PANEL_CAL, AVISA = e => console.error(`calendario: ${e.message}`); let mirado = 0;
+const toca = () => { const pasa = Date.now() - leido; if (SOLO && pasa >= (seguidos ? Math.min(15, 2 ** seguidos) : Date.now() - mirado < CADA * 1.5 ? 1 : 5) * CADA) calendarios().catch(AVISA); };
+const miran = () => { const t = Date.now(), acaba = t - mirado > CADA * 1.5; mirado = t; if (SOLO && acaba && !seguidos && t - leido > CADA / 6) calendarios().catch(AVISA); };
+/* Lo diario se guarda un año; lo de cada hora, solo de ayer en adelante, que es lo que enseña la franja. Si falta algún dato, se pinta lo que haya. */
 const cielo = async () => {
   const c = V.CIUDADES[panel.ciudad]; if (!c) return; const sitio = `latitude=${c[0]}&longitude=${c[1]}&timezone=auto`, H = ahora().f, red = (n, d = 0) => n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d;
   const pide = async mas => JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://api.open-meteo.com'}/v1/forecast?${sitio}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum${mas}&past_days=${Object.keys(tiempo).length > 60 ? 7 : 92}&forecast_days=10`));
   const j = await pide(',weather_code,uv_index_max,wind_speed_10m_max&hourly=temperature_2m,precipitation_probability,weather_code').catch(e => { console.error(`Tiempo sin horas: ${e.message}`); return pide(''); }), d = j.daily, h = j.hourly || {}; /* si no quiere darlo todo, al menos lo del día */
   const mas = (k, o) => { const x = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)); if (tiempo[k]) Object.assign(tiempo[k], x); };
   d.time.forEach((f, i) => { if (d.temperature_2m_max[i] !== null) { tiempo[f] = { max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], llu: d.precipitation_sum[i] ?? 0 }; mas(f, { cod: d.weather_code?.[i], uv: red(d.uv_index_max?.[i]), vie: red(d.wind_speed_10m_max?.[i]) }); } });
-  const horas = (t, l, n) => { const r = {}; (t || []).forEach((x, i) => { const f = x.slice(0, 10); if (f >= H && l?.[i] !== null && l?.[i] !== undefined) (r[f] ||= Array(24).fill(null))[+x.slice(11, 13)] = red(l[i], n); }); return r; };
+  const horas = (t, l, n) => { const r = {}; (t || []).forEach((x, i) => { const f = x.slice(0, 10); if (f >= M.mas(H, -1) && l?.[i] !== null && l?.[i] !== undefined) (r[f] ||= Array(24).fill(null))[+x.slice(11, 13)] = red(l[i], n); }); return r; };
   for (const [k, l, n] of [['t', h.temperature_2m, 1], ['p', h.precipitation_probability, 0], ['k', h.weather_code, 0]]) for (const [f, v] of Object.entries(horas(h.time, l, n))) if (v.filter(x => x !== null).length > 21) mas(f, { [k]: v.map((x, i) => x ?? v[i - 1] ?? v[i + 1]) }); /* el día del cambio de hora falta una */
   try { /* El aire y el polen vienen de otro servicio de los mismos: si falla, el resto sigue. */
     const a = JSON.parse(await trae(`${process.env.PANEL_TIEMPO || 'https://air-quality-api.open-meteo.com'}/v1/air-quality?${sitio}&hourly=european_aqi,olive_pollen,grass_pollen,birch_pollen,alder_pollen,mugwort_pollen,ragweed_pollen&forecast_days=3`)).hourly; if (!a?.time) throw Error('respuesta sin horas'); const tope = l => { const r = {}; for (const [f, v] of Object.entries(horas(a.time, l, 0))) r[f] = Math.max(...v.map(x => x ?? 0)); return r; };
@@ -92,7 +106,7 @@ const archivo = async () => {
 };
 const copia = () => { const d = en('copias'), n = `panel-${ahora().f}.json`; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (fs.existsSync(path.join(d, n))) return; fs.writeFileSync(path.join(d, n), JSON.stringify({ ...panel, calendarios: [], diario: apuntes.map(renglon).join('') }), { mode: 0o600 }); fs.readdirSync(d).filter(x => /^panel-.*\.json$/.test(x)).sort().slice(0, -30).forEach(x => fs.rmSync(path.join(d, x))); };
 let alDia = false; /* un panel recién actualizado puede tener guardado un tiempo sin horas */
-const ronda = async () => { for (const [n, f] of [['calendario', calendarios], ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || (!alDia && !tiempo[ahora().f]?.t && (alDia = true)) || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
+const ronda = async (conCal = true) => { for (const [n, f] of [...(conCal ? [['calendario', () => calendarios(true)]] : []), ['tiempo', cielo], ['copia', copia]]) try { if (n !== 'tiempo' || !estado.tiempo || (!alDia && !tiempo[ahora().f]?.t && (alDia = true)) || Date.now() - Date.parse(estado.tiempo) > 3 * 36e5) await f(); } catch (e) { console.error(`${n}: ${e.message}`); } };
 
 /* ── La puerta ── */
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -130,7 +144,7 @@ const cambiaPanel = j => {
   if (j.dia && FECHA.test(j.dia) && !panel.dias.includes(j.dia)) panel.dias.push(j.dia);
   guardaPanel(); if (j.ciudad !== undefined || j.masCalendario !== undefined || j.menosCalendario !== undefined || j.otraVez) return ronda();
 };
-const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, nube: NUBES.length ? nube : null, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '', citas: c.citas, malas: c.malas || 0 })) });
+const vista = () => ({ ...todo(), v: 1, version, dias: panel.dias, ciudad: panel.ciudad, traido: panel.traido, dudas, estado, nube: NUBES.length ? nube : null, direccion: estado.direccion || '', calendarios: panel.calendarios.map(c => ({ n: new URL(c.url).hostname, error: c.error || '', citas: c.citas, malas: c.malas || 0, ...(c.tardo !== undefined && { tardo: c.tardo }) })) });
 
 const atiende = async (q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, met = q.method;
@@ -140,8 +154,8 @@ const atiende = async (q, r) => {
     if (!pasa(q)) return manda(r, 401, 'Falta la clave o no es esa.');
     const h = String(q.headers['x-forwarded-host'] || q.headers.host || ''); if (/^[\w-]+(\.[\w-]+)*\.ts\.net$/i.test(h) && estado.direccion !== `https://${h}`) { estado.direccion = `https://${h}`; escribe('estado.json', JSON.stringify(estado)); cambia(); }
     if (p === '/diario' && met === 'POST') { const t = texto(q, await cuerpo(q)); if (!t.trim()) return manda(r, 200, 'Prueba recibida. No hay ningún pago, así que no apunto nada.'); const { nuevos, raros } = apunta(t); return manda(r, 200, !nuevos.length && raros.length ? `No lo entiendo: ${raros.at(-1).slice(0, 80)}` : V.aviso(todo(), nuevos, ahora().f)); }
-    if (p === '/resumen' && met === 'GET') return manda(r, 200, V.parte(todo(), ahora().f));
-    if (p === '/api/datos' && met === 'GET') return u.searchParams.get('v') === String(version) ? manda(r, 204) : json(r, vista());
+    if (p === '/resumen' && met === 'GET') { if (SOLO && Date.now() - leido > CADA) await Promise.race([calendarios().catch(AVISA), new Promise(o => setTimeout(o, 6000))]); return manda(r, 200, V.parte(todo(), ahora().f)); }
+    if (p === '/api/datos' && met === 'GET') { miran(); return u.searchParams.get('v') === String(version) ? manda(r, 204, undefined, undefined, { Leido: estado.calendario || '' }) : json(r, vista()); }
     if (p === '/api/datos' && met === 'PUT') { let j; try { j = JSON.parse(await cuerpo(q)); } catch (e) { throw e.cod ? e : malo('No es JSON.'); } if (!j || typeof j !== 'object') throw malo('No es JSON.'); await cambiaPanel(j); return json(r, vista()); }
     if (p === '/api/clave' && met === 'GET') return manda(r, 200, CLAVE);
     if (p === '/api/gastos.csv' && met === 'GET') return manda(r, 200, V.hojaCsv(todo(), ahora().f), 'text/csv; charset=utf-8');
@@ -157,5 +171,5 @@ const atiende = async (q, r) => {
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));
 s.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `El puerto ${PUERTO} ya está ocupado. Puede que el panel ya esté abierto en otra ventana.` : e.message); process.exit(1); });
-s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(ronda, 15 * 6e4); } const minutero = () => archivo().catch(e => console.error(`iCloud: ${e.message}`)).then(limpio); minutero(); setInterval(minutero, +(process.env.PANEL_CADA || 6e4)); });
+s.listen(PUERTO, DONDE, () => { if (!process.env.PANEL_GUIA) console.log(`Panel en http://${DONDE}:${s.address().port}\nTu clave está en ${en('clave')}`); if (!process.env.PANEL_PRUEBA) { ronda(); setInterval(() => ronda(false), 15 * 6e4); } if (SOLO) setInterval(toca, CADA / 4); const minutero = () => archivo().catch(e => console.error(`iCloud: ${e.message}`)).then(limpio); minutero(); setInterval(minutero, +(process.env.PANEL_CADA || 6e4)); });
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { s.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

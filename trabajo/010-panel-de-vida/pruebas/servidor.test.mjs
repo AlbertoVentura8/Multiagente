@@ -77,6 +77,18 @@ test('trae calendario y tiempo; si algo falla se queda lo último bueno', async 
   A.match(await pide('/resumen').then(r => r.text()), /Lluvia, entre 3 y 11 grados\. Hoy tienes Reunión a las 09:30\./); A.ok(pedidos.some(x => x.includes('latitude=40.42')));
   await pon({ masCalendario: `${b}/mal.ics` }); d = await datos(); A.equal(d.evs.length, 1); A.match(d.calendarios[1].error, /secreta, no la pública/); await pon({ menosCalendario: 1 }); A.equal((await datos()).calendarios.length, 1);
 });
+test('el calendario se mira solo y a menudo: un cambio llega sin tocar nada y se dice cuánto tardó', async () => {
+  const D2 = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-cal-')), hace = min => new Date(Date.now() - min * 6e4).toISOString().replace(/[-:]|\.\d+/g, ''); let t = 'Dentista', cambio = hace(90), roto = false, veces = 0;
+  const g = http.createServer((q, r) => { veces++; if (roto) { r.statusCode = 500; return r.end(); } const f = hoy().replaceAll('-', ''); r.end(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:9\r\nDTSTAMP:20261230T0000${String(veces % 60).padStart(2, '0')}Z\r\nLAST-MODIFIED:${cambio}\r\nDTSTART:${f}T170000\r\nDTEND:${f}T180000\r\nSUMMARY:${t}\r\nEND:VEVENT\r\nEND:VCALENDAR`); }); await new Promise(ok => g.listen(0, '127.0.0.1', ok));
+  const x = spawn(process.execPath, [path.join(RAIZ, 'servidor.mjs')], { env: { ...process.env, PANEL_DATOS: D2, PANEL_PUERTO: '0', PANEL_PRUEBA: '1', PANEL_CAL: '200', PANEL_ICLOUD: path.join(D2, 'nada') } }), b = await new Promise(ok => x.stdout.on('data', d => { const m = String(d).match(/http:\S+/); if (m) ok(m[0]); })), H = { Clave: fs.readFileSync(path.join(D2, 'clave'), 'utf8') }, da = v => fetch(`${b}/api/datos${v ? `?v=${v}` : ''}`, { headers: H }), pausa = ms => new Promise(o => setTimeout(o, ms));
+  try {
+    let d = await (await fetch(`${b}/api/datos`, { method: 'PUT', headers: H, body: JSON.stringify({ masCalendario: `http://127.0.0.1:${g.address().port}/v.ics` }) })).json(); A.equal(d.evs[0].t, 'Dentista'); const n = veces, l1 = d.estado.calendario;
+    let r; for (let i = 0; i < 8; i++) { await pausa(80); r = await da(d.version); A.equal(r.status, 204, 'leer otra vez lo mismo no es un cambio'); } A.ok(veces >= n + 2, `con el panel abierto se mira a menudo: ${veces - n}`); A.ok(r.headers.get('leido') > l1, 'dice cuándo se miró por última vez');
+    t = 'Dentista, cambiado'; cambio = hace(2); for (let i = 0; i < 30 && r.status === 204; i++) { await pausa(80); r = await da(d.version); } d = await r.json(); A.equal(d.evs[0].t, t); A.equal(d.calendarios[0].tardo, 2);
+    roto = true; const m = veces; while (veces === m) { await pausa(60); await da(d.version); } await pausa(60); d = await (await da()).json(); A.equal(d.calendarios[0].error, '', 'un corte suelto no se enseña'); A.equal(d.evs.length, 1); roto = false; const k = veces; await pausa(700); await da(); await pausa(300); A.ok(veces > k, 'y se vuelve a intentar solo');
+    await pausa(1300); const q = veces; await (await da()).json(); await pausa(120); A.ok(veces > q, 'al abrir el panel se mira en el acto');
+  } finally { const ya = new Promise(o => x.on('exit', o)); x.kill(); await ya; g.close(); fs.rmSync(D2, { recursive: true, force: true }); }
+});
 test('si el servicio del tiempo da menos datos, o el del aire falla, lo básico sigue', async () => {
   viejo = sinAire = true; await pon({ ciudad: 'Sevilla' }); A.deepEqual((await datos()).tiempo[hoy()], { max: 11.4, min: 2.6, llu: 3.2 }); viejo = false; await pon({ ciudad: 'Madrid' }); let T = (await datos()).tiempo[hoy()]; A.equal(T.t.length, 24); A.equal(T.aire, undefined); sinAire = false;
 });

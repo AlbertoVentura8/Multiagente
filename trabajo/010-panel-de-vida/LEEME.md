@@ -49,7 +49,7 @@ El nombre de la Raspberry queda en un registro público de certificados, como el
 
 ## 4. Que el iPhone apunte solo
 
-En el panel, toca **Conexiones** y sigue **Qué tiene que hacer el iPhone**. Empieza por la prueba rápida y paga un café. Debe salir un aviso como «1,40 €, Cafetería. Hoy llevas 1,40 €».
+En el panel, toca la rueda de arriba a la derecha (Conexiones) y baja a **Lo que hace el iPhone**. Empieza por «Cada pago con Apple Pay» y paga un café. Debe salir un aviso como «1,40 €, Cafetería. Hoy llevas 1,40 €».
 
 Para probar sin iPhone, desde la Raspberry:
 
@@ -81,15 +81,21 @@ Cuando la Raspberry esté lista, instala allí el panel, copia el contenido de t
 |---|---|---|
 | Pagos con el iPhone en tiendas | Sí, al momento | Automatización de Apple Pay |
 | Bizum, recibos y compras por internet | Sí, si la app del banco avisa y tienes iOS 27. Una automatización por banco | Automatización de notificaciones |
-| Agenda | Sí, cada 15 minutos | Dirección secreta del calendario |
+| Agenda | Sí. Con el panel abierto se mira cada minuto; al abrirlo, en el acto; cerrado, cada cinco | Dirección secreta del calendario |
 | Pasos y sueño | Sí, al abrir una app por la mañana | Automatización de Salud |
 | Lo que se escape de lo anterior | No: hay que traer un extracto de vez en cuando | Conexiones, Elegir archivos |
 
 Cuando traes el extracto, cada pago del iPhone se casa con el suyo del banco y cuenta una sola vez.
 
+## Cuánto tarda un cambio del calendario
+
+El panel baja el calendario cada minuto mientras lo tienes delante. Si no ha cambiado nada, no hace más trabajo. Lo que no depende de él es lo que tarde Google, o quien lo tenga, en poner el cambio en esa dirección: no hay un plazo oficial que hayamos encontrado. Por eso se mide: cada vez que llega un cambio, Agenda y Conexiones dicen cuántos minutos tardó.
+
+Si falla una lectura, se queda lo último bueno y se vuelve a intentar cada vez más despacio, hasta un cuarto de hora. Solo se avisa del fallo a la tercera.
+
 ## El saldo en teoría
 
-Es el último saldo que dijo cada banco más lo que ha pasado después. Sale del extracto, si trae columna de saldo, o de lo que escribas una vez en Dinero, «Escribir o corregir un saldo». No cuenta fondos ni acciones. Una nómina o un recibo posteriores al último extracto faltan hasta que traigas el siguiente, salvo que el banco avise al iPhone.
+Es el último saldo que dijo cada banco más lo que ha pasado después. Sale del extracto, si trae columna de saldo, o de lo que escribas una vez en Dinero, «Saldo», «Escribir o corregir un saldo». No cuenta fondos ni acciones. Una nómina o un recibo posteriores al último extracto faltan hasta que traigas el siguiente, salvo que el banco avise al iPhone.
 
 Los extractos subidos antes de esta versión no guardaron el saldo: hay que elegir otra vez los mismos archivos. No se duplica nada.
 
@@ -110,8 +116,10 @@ Los extractos subidos antes de esta versión no guardaron el saldo: hay que eleg
 - Los Bizum que recibes y las devoluciones se restan del gasto, no cuentan como ingreso. Cada uno se resta del pago reciente en el que cabe; el banco no dice cuál era. En `gastos.csv`, `importe` es lo que se movió e `importe_neto`, lo que cuenta.
 - `web/extracto-pdf.js`: el extracto en PDF de Trade Republic, comprobado contra el saldo de cada fila.
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
-- `web/almanaque.js`: santos, refranes, luna llena y festivos nacionales ([artículo 45 del Real Decreto 2001/1983](https://www.boe.es/eli/es/rd/1983/07/28/2001/con)). Los días de santo que no se pudieron confirmar no están.
-- `web/hoy.js`: la estampa del cielo y la frase del día. Cada candidata tiene un peso; gana la mayor.
+- `web/almanaque.js`: santos, cambios de hora y festivos nacionales ([artículo 45 del Real Decreto 2001/1983](https://www.boe.es/eli/es/rd/1983/07/28/2001/con)). Los días de santo que no se pudieron confirmar no están.
+- `web/hoy.js`: la frase del día. Cada candidata tiene un peso; gana la mayor.
+- `web/piezas.js`: iconos, el cielo de cada hora, la franja y las gráficas. No sabe de dónde salen los datos.
+- `web/app.js`: las tres vistas (Hoy, Semana, Año), las hojas de detalle y Conexiones.
 - `web/demo.js`: datos inventados para el ejemplo.
 - `servidor.mjs`: recibe, guarda y sirve. Sin dependencias.
 - `arrancar.mjs`: lo mismo en un ordenador, con guía para conectar el iPhone.
@@ -120,4 +128,4 @@ Los extractos subidos antes de esta versión no guardaron el saldo: hay que eleg
 TZ=Europe/Madrid node --test pruebas/*.test.*js
 ```
 
-`web/ical.js` es [ical.js](https://github.com/kewisch/ical.js) (MPL 2.0), `web/xlsx.js` es [SheetJS CE](https://sheetjs.com) (Apache 2.0), `web/pdf.js` y `web/pdf-lector.js` son [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0) y las letras Bevan y Libre Franklin tienen licencia OFL (`web/letras/LICENCIA.txt`). El tiempo es de [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
+`web/ical.js` es [ical.js](https://github.com/kewisch/ical.js) (MPL 2.0), `web/xlsx.js` es [SheetJS CE](https://sheetjs.com) (Apache 2.0), `web/pdf.js` y `web/pdf-lector.js` son [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0) la letra Inter tiene licencia OFL y los iconos son [Phosphor](https://phosphoricons.com) (MIT); las dos licencias están en `web/letras/LICENCIA.txt`. En iPhone y Mac se usa la letra del sistema. El tiempo es de [Open-Meteo](https://open-meteo.com) (CC BY 4.0).

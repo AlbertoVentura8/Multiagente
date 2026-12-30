@@ -1,4 +1,4 @@
-/* Lo que siempre ha traído una hoja de calendario: santo, refrán, festivos, luna y lo que falta de año. Sin red y sin datos de nadie. */
+/* Lo que siempre ha traído una hoja de calendario: santos, festivos y cambios de hora. Sin red y sin datos de nadie. */
 (raiz => {
   const { dia, mas, iso, entre, plano } = raiz.Motor, V = raiz.Vida, p2 = n => String(n).padStart(2, '0');
 
@@ -25,23 +25,11 @@
   const festivo = f => FIESTAS[f.slice(5)] || (f === mas(pascua(+f.slice(0, 4)), -2) ? 'Viernes Santo' : '');
   const proxFestivo = f => { for (let d = mas(f, 1), n = 1; n < 130; d = mas(d, 1), n++) if (festivo(d) && dia(d).getDay() % 6) return { f: d, t: festivo(d), n }; return null; };
 
-  const cuenta = f => { const a = +f.slice(0, 4), n = entre(`${a}-01-01`, f) + 1, t = entre(`${a}-01-01`, `${a + 1}-01-01`), j = mas(f, 3 - (dia(f).getDay() + 6) % 7); return { n, t, queda: t - n, semana: Math.floor(entre(`${j.slice(0, 4)}-01-01`, j) / 7) + 1 }; };
-  const proxLuna = f => { let a = V.luna(f).e; for (let n = 1; n < 32; n++) { const d = mas(f, n), b = V.luna(d).e; if (a < .5 && b >= .5) return { f: Math.abs(b - .5) < Math.abs(a - .5) ? d : mas(d, -1), n }; a = b; } return null; };
   const cambioHora = f => { const o = d => dia(d).getTimezoneOffset(), x = o(mas(f, 1)) - o(f); return x ? x < 0 ? 'adelanta' : 'atrasa' : ''; };
-  const ESTRELLAS = { '01-03': 'Cuadrántidas', '04-22': 'Líridas', '08-12': 'Perseidas', '11-17': 'Leónidas', '12-14': 'Gemínidas' };
-
-  /* Refranes de siempre. Primero el que pide el tiempo que hace; si no, el de la fecha; si no, uno del mes. */
-  const DEL_DIA = { '01-17': 'Por San Antón, gallinita pon.', '02-02': 'Si la Candelaria llora, el invierno fora.', '02-03': 'Por San Blas, la cigüeña verás.', '11-01': 'Por los Santos, la nieve en los altos; por San Andrés, la nieve en los pies.', '11-11': 'A cada cerdo le llega su San Martín.', '11-30': 'Dichoso mes, que entra con los Santos y sale con San Andrés.', '12-13': 'Por Santa Lucía, mengua la noche y crece el día.', '12-25': 'Navidad al balcón, Pascua al tizón.' };
-  const DEL_MES = [['En enero se hiela el agua en el puchero.', 'Año de nieves, año de bienes.'], ['Febrero loco, y marzo otro poco.', 'Año de nieves, año de bienes.'], ['Marzo ventoso y abril lluvioso sacan a mayo florido y hermoso.', 'Cuando marzo mayea, mayo marcea.'], ['En abril, aguas mil.', 'Marzo ventoso y abril lluvioso sacan a mayo florido y hermoso.'], ['Hasta el cuarenta de mayo no te quites el sayo.'], ['En junio, la hoz en el puño.'], ['Julio normal seca el manantial.'], ['Agosto, frío en rostro.'], ['Septiembre, o seca las fuentes o se lleva los puentes.'], ['La luna de octubre siete lunas cubre.'], ['Dichoso mes, que entra con los Santos y sale con San Andrés.'], ['En diciembre, leña y duerme.', 'Año de nieves, año de bienes.']];
-  const refran = (f, t = null, man = null) => {
-    const d = +f.slice(8), w = dia(f).getDay(); if (w === 2 && d === 13) return 'En martes, ni te cases ni te embarques.'; if (DEL_DIA[f.slice(5)]) return DEL_DIA[f.slice(5)];
-    if (t && t.min <= 0) return 'Cuando el grajo vuela bajo, hace un frío del carajo.'; if (t && [45, 48].includes(t.k?.[8]) && t.llu < 1) return 'Mañanitas de niebla, tardes de paseo.'; if (t && t.llu >= 5) return 'Nunca llueve a gusto de todos.'; if (t && t.llu < 1 && man && man.llu >= 3) return 'Cielo empedrado, suelo mojado.';
-    if (f.slice(5) >= '06-01' && f.slice(5) <= '06-09') return DEL_MES[4][0]; const l = DEL_MES[+f.slice(5, 7) - 1]; return l[Math.floor(d / 4) % l.length];
-  };
 
   /* Gente de tu agenda y de tus Bizum que hoy celebra su santo. Se mira aquí mismo. */
   const gente = (P, evs) => { const s = new Map(), pon = n => { if (n && n.length > 2) s.set(plano(n), n[0].toUpperCase() + n.slice(1).toLowerCase()); }; for (const m of P.l) { const r = m.c.match(/^Bizum (?:a|de)\s+([\p{L}]+)/iu); if (r && !/recibido/i.test(r[1])) pon(r[1]); } for (const e of evs) for (const r of e.t.matchAll(/\b(?:con|de)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)(?:\s+y\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+))?/g)) { pon(r[1]); pon(r[2]); } return s; };
   const felicita = (f, g) => { const x = santo(f); return x ? x.n.filter(n => g.has(plano(n))).map(n => g.get(plano(n))) : []; };
 
-  raiz.Almanaque = { santo, festivo, proxFestivo, pascua, cuenta, proxLuna, cambioHora, ESTRELLAS, refran, gente, felicita, iso };
+  raiz.Almanaque = { santo, festivo, proxFestivo, pascua, cambioHora, gente, felicita };
 })(globalThis);

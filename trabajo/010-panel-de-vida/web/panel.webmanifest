@@ -1,1 +1,1 @@
-{"name":"Panel de vida","short_name":"Panel","lang":"es","start_url":"./","display":"standalone","background_color":"#cf2318","theme_color":"#cf2318","icons":[{"src":"icono.png","sizes":"180x180","type":"image/png"},{"src":"icono.svg","sizes":"any","type":"image/svg+xml"}]}
+{"name":"Panel de vida","short_name":"Panel","lang":"es","start_url":"./","display":"standalone","background_color":"#f2f2f7","theme_color":"#f2f2f7","icons":[{"src":"icono.png","sizes":"180x180","type":"image/png"},{"src":"icono.svg","sizes":"any","type":"image/svg+xml"}]}

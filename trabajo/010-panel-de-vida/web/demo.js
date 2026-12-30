@@ -16,7 +16,9 @@
       if (f > hoy) continue;
       const quieto = f >= mas(hoy, -1); /* hoy y ayer van aparte, para que siempre haya algo que ver */
       const cerca = f > mas(hoy, -200), sue = red(Math.max(4.4, Math.min(9, entre(5.4, 8.1) + (fin ? .7 : 0)))), poco = sue < 6.2, desp = fin ? hora(8.6, 9.8) : hora(6.9, 7.4);
-      if (cerca && (f < hoy || desp <= hm)) apuntes.push({ k: 'salud', f, h: desp, sue, ...(f < hoy ? { pas: Math.round(Math.max(1800, (fin ? 7200 : 8400) - llu * 160 + entre(-3600, 4200))) } : { pas: Math.round(+hm.slice(0, 2) * 420) }) });
+      const m0 = (+desp.slice(0, 2) * 60 + +desp.slice(3) - Math.round(sue * 60) + 1440) % 1440;
+      if (cerca && (f < hoy || desp <= hm)) apuntes.push({ k: 'salud', f, h: desp, sue, de: `${p2(Math.floor(m0 / 60))}:${p2(m0 % 60)}`, a: desp, ...(f < hoy && { pas: Math.round(Math.max(1800, (fin ? 7200 : 8400) - llu * 160 + entre(-3600, 4200))) }) });
+      if (f === hoy && hm > '08:00') apuntes.push({ k: 'salud', f, h: `${hm.slice(0, 2)}:00`, pas: (+hm.slice(0, 2) - 7) * 523 });
       if (cerca && !fin && !viaje && (az() < .9 || f >= mas(hoy, -1))) for (const [h, va] of [[hora(8.7, 9.2), true], [hora(17.6, 18.6), false]]) if (f < hoy || h <= hm) apuntes.push({ k: 'sitio', f, h, va, s: 'Trabajo' });
       if (quieto) continue;
       if (viaje) { pon(f, hora(13.5, 15), 'Restaurante El Puerto', -entre(24, 58)); pon(f, hora(18, 20), 'Chiringuito La Ola', -entre(8, 26)); if (d.getDate() === 8) pon(f, '11:20', 'Hotel Mirador', -486, true); continue; }
@@ -37,7 +39,7 @@
     mes('NOMINA EMPRESA', 1840, 27); mes('ALQUILER PISO', -640, 2); mes('IBERDROLA', -38, 12, 0, 22); mes('DIGI', -20, 5); mes('GIMNASIO CENTRO', -29.9, 3); mes('NETFLIX', -12.99, 18, 2); mes('SPOTIFY', -11.99, 21);
     for (const m of movs) m.b = 'Banco de ejemplo'; movs.sort((a, b) => a.f < b.f ? -1 : 1); apuntes.sort((a, b) => a.f + a.h < b.f + b.h ? -1 : 1); evs.sort((a, b) => a.ini < b.ini ? -1 : 1);
     /* El tiempo de los próximos días, por horas: hoy cae algo por la tarde, para que se vea cómo avisa. */
-    for (let n = 0; n < 8; n++) {
+    for (let n = -1; n < 8; n++) {
       const t = tiempo[mas(hoy, n)]; if (!t) continue; const frio = t.max <= 3, moja = n === 0 || t.llu >= 1; if (n === 0) t.llu = 4.2; const a = n === 0 ? 17 : 9, b = a + 5;
       t.t = Array.from({ length: 24 }, (_, h) => Math.round((t.min + (t.max - t.min) * Math.max(0, Math.sin((h - 7) / 16 * Math.PI)) ** 1.2) * 10) / 10); t.p = t.t.map((_, h) => !moja ? Math.round(entre(0, 12)) : h >= a && h < b ? Math.round(entre(58, 86)) : Math.abs(h - a) < 3 || Math.abs(h - b) < 3 ? Math.round(entre(20, 42)) : Math.round(entre(2, 14)));
       t.k = t.p.map((p, h) => p >= 50 ? frio ? 73 : 61 : moja ? h > a - 4 && h < b + 3 ? 3 : 2 : h < 10 ? 1 : 0); t.cod = moja ? 61 : 1; t.uv = Math.round([2, 3, 4, 6, 8, 9, 10, 9, 7, 4, 2, 1][dia(mas(hoy, n)).getMonth()] * (moja ? .6 : 1)); t.vie = Math.round(entre(9, 24)); t.aire = Math.round(entre(18, 38));

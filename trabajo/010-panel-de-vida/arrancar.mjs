@@ -32,7 +32,7 @@ function guia() {
     if (!j) una('falta', 'PARA EL IPHONE, paso 1 de 3', 'Instala Tailscale en este ordenador y en el iPhone, con la misma cuenta: https://tailscale.com/download', 'Esta ventana se dará cuenta sola.');
     else if (j.BackendState !== 'Running' || !j.Self?.DNSName) una('entra', 'PARA EL IPHONE, paso 2 de 3', 'Tailscale está instalado, pero no conectado. Ábrelo y entra con tu cuenta.');
     else {
-      const url = `https://${j.Self.DNSName.replace(/\.$/, '')}`; if (await vive(url)) { una('listo', 'LISTO PARA EL IPHONE', `Abre esta dirección en Safari, en el iPhone: ${url}`, 'Escribe la clave y entra en Conexiones, «Prueba rápida: que llegue un pago».'); return setTimeout(mira, 6e4); }
+      const url = `https://${j.Self.DNSName.replace(/\.$/, '')}`; if (await vive(url)) { una('listo', 'LISTO PARA EL IPHONE', `Abre esta dirección en Safari, en el iPhone: ${url}`, 'Escribe la clave y entra en Conexiones, «Cada pago con Apple Pay».'); return setTimeout(mira, 6e4); }
       una('sirve', 'PARA EL IPHONE, paso 3 de 3', SO === 'win32' ? 'Abre otra ventana de terminal como administrador y ejecuta:' : 'Abre otra ventana de terminal y ejecuta:', '', `    ${cual.includes(' ') ? `& "${cual}"` : cual} serve --bg ${PUERTO}`, '', 'Si da un enlace, ábrelo y acepta activar HTTPS. La primera vez puede tardar un minuto.');
     }
     setTimeout(mira, 6000);
