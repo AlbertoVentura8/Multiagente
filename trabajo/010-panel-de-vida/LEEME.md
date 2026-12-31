@@ -69,7 +69,7 @@ El mismo programa funciona sin la Raspberry. Solo recibe pagos con el ordenador 
 
 Se abre el panel en el navegador y la terminal enseña tu clave. Después te va diciendo qué falta para conectar el iPhone. Deja esa ventana abierta.
 
-Los datos quedan en la carpeta `panel-de-vida` de tu usuario. Para actualizar el programa, descarga otro zip y repite el paso 3.
+Los datos quedan en la carpeta `panel-de-vida` de tu usuario. Para actualizar el programa, descarga otro zip y repite el paso 3: la versión nueva releva a la que esté abierta y las páginas abiertas se recargan solas. Si la que tienes es de antes del 31 de diciembre de 2026, cierra tú su ventana negra y, en el iPhone, cierra el panel del todo y vuelve a abrirlo.
 
 El ordenador puede estar apagado al pagar: el iPhone guarda cada pago en `diario.txt`, en tu iCloud, y el panel lo recoge cada minuto con iCloud para Windows. Los pasos están en Conexiones, «Que no se pierda nada con el ordenador apagado».
 

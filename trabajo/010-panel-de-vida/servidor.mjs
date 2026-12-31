@@ -9,6 +9,7 @@ import tls from 'node:tls';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import PAGINA from './web/version.mjs';
 const AQUI = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(AQUI, 'web'), DATOS = process.env.PANEL_DATOS || path.join(AQUI, 'datos'), PUERTO = +(process.env.PANEL_PUERTO ?? 8420), DONDE = process.env.PANEL_DONDE || '127.0.0.1';
 const pide = createRequire(import.meta.url); pide('./web/motor.js'); pide('./web/vida.js'); const ICAL = pide('./web/ical.js'), { Motor: M, Vida: V } = globalThis;
 
@@ -159,9 +160,11 @@ const atiende = async (q, r) => {
     const h = String(q.headers['x-forwarded-host'] || q.headers.host || ''); if (/^[\w-]+(\.[\w-]+)*\.ts\.net$/i.test(h) && estado.direccion !== `https://${h}`) { estado.direccion = `https://${h}`; escribe('estado.json', JSON.stringify(estado)); cambia(); }
     if (p === '/diario' && met === 'POST') { const t = texto(q, await cuerpo(q)); if (!t.trim()) return manda(r, 200, 'Prueba recibida. No hay ningún pago, así que no apunto nada.'); const { nuevos, raros } = apunta(t); return manda(r, 200, !nuevos.length && raros.length ? `No lo entiendo: ${raros.at(-1).slice(0, 80)}` : V.aviso(todo(), nuevos, ahora().f)); }
     if (p === '/resumen' && met === 'GET') { if (SOLO && Date.now() - leido > CADA) await Promise.race([calendarios().catch(AVISA), new Promise(o => setTimeout(o, 6000))]); return manda(r, 200, V.parte(todo(), ahora().f)); }
-    if (p === '/api/datos' && met === 'GET') { miran(); return u.searchParams.get('v') === String(version) ? manda(r, 204, undefined, undefined, { Leido: estado.calendario || '' }) : json(r, vista()); }
+    if (p === '/api/datos' && met === 'GET') { miran(); return u.searchParams.get('v') === String(version) ? manda(r, 204, undefined, undefined, { Leido: estado.calendario || '', Pagina: PAGINA }) : json(r, vista(), { Pagina: PAGINA }); }
     if (p === '/api/datos' && met === 'PUT') { let j; try { j = JSON.parse(await cuerpo(q)); } catch (e) { throw e.cod ? e : malo('No es JSON.'); } if (!j || typeof j !== 'object') throw malo('No es JSON.'); await cambiaPanel(j); return json(r, vista()); }
     if (p === '/api/clave' && met === 'GET') return manda(r, 200, CLAVE);
+    /* Una versión nueva, abierta en este mismo ordenador, releva a esta. */
+    if (p === '/api/releva' && met === 'POST') { if (!process.env.PANEL_GUIA || q.headers['x-forwarded-host'] || !igual(q.headers.clave || '', CLAVE)) return manda(r, 403, 'No.'); manda(r, 200, 'Te dejo el sitio.'); console.log('Se ha abierto otra versión del panel. Esta ventana ya se puede cerrar.'); s.close(); s.closeIdleConnections?.(); setTimeout(() => process.exit(0), 400); return; }
     if (p === '/api/gastos.csv' && met === 'GET') return manda(r, 200, V.hojaCsv(todo(), ahora().f), 'text/csv; charset=utf-8');
     if (p === '/api/copia' && met === 'GET') return json(r, { ...panel, calendarios: [], diario: apuntes.map(renglon).join('') });
     return manda(r, 404, 'No existe.');
@@ -170,7 +173,7 @@ const atiende = async (q, r) => {
   let f; try { f = path.join(WEB, p === '/' ? 'index.html' : path.normalize(decodeURIComponent(p))); } catch { return manda(r, 404, 'No existe.'); }
   if (!f.startsWith(WEB + path.sep) || !TIPOS[path.extname(f)]) return manda(r, 404, 'No existe.');
   let b; try { b = fs.readFileSync(f); } catch { return manda(r, 404, 'No existe.'); }
-  if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', `<html lang="es" data-casa="${APARATO}"`).replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
+  if (p === '/') b = Buffer.from(b.toString('utf8').replace('<html lang="es"', `<html lang="es" data-casa="${APARATO}" data-version="${PAGINA}"`).replace('<link rel="stylesheet"', '<link rel="manifest" href="panel.webmanifest"><link rel="stylesheet"')); const et = `"${crypto.createHash('sha1').update(b).digest('base64url')}"`;
   if (q.headers['if-none-match'] === et) { r.writeHead(304, { ETag: et, 'Cache-Control': 'no-cache' }); return r.end(); } manda(r, 200, met === 'HEAD' ? '' : b, TIPOS[path.extname(f)], { ETag: et, 'Cache-Control': 'no-cache' });
 };
 const s = http.createServer((q, r) => atiende(q, r).catch(e => { if (!e.cod) console.error(e); if (!r.headersSent) manda(r, e.cod || 500, e.cod ? e.message : 'Algo ha fallado en el panel. Mira su registro.'); }));

@@ -15,7 +15,15 @@ if (!fs.existsSync(datos) && fs.existsSync(path.join(viejos, 'clave'))) fs.cpSyn
 
 const abre = () => { const [c, ...a] = SO === 'win32' ? ['cmd', '/c', 'start', '', LOCAL] : [SO === 'darwin' ? 'open' : 'xdg-open', LOCAL]; const p = spawn(c, a, { stdio: 'ignore', detached: true }); p.on('error', () => {}); p.unref(); };
 const vive = (u, ms = 8000) => fetch(u, { signal: AbortSignal.timeout(ms) }).then(async r => (await r.text()).includes('data-casa="')).catch(() => false);
-if (await vive(LOCAL, 1500)) { di('El panel ya está abierto en otra ventana.', LOCAL); abre(); setTimeout(() => process.exit(0), 500); } else {
+const espera = ms => new Promise(o => setTimeout(o, ms)), libre = async n => { for (; n-- > 0; await espera(400)) if (!await vive(LOCAL, 1500)) return true; return false; };
+/* Si hay otra versión abierta, se le pide el sitio. Las de antes del 31-12-2026 no saben cederlo: hay que cerrarlas a mano. */
+const hay = await fetch(LOCAL, { signal: AbortSignal.timeout(1500) }).then(r => r.text()).then(t => t.includes('data-casa="') && (t.match(/data-version="(\w+)"/)?.[1] || 'antigua')).catch(() => ''), mia = (await import('./web/version.mjs')).default;
+if (hay && hay !== mia) {
+  let clave = ''; try { clave = fs.readFileSync(path.join(datos, 'clave'), 'utf8').trim(); } catch { /* aún no hay */ }
+  const cede = await fetch(`${LOCAL}/api/releva`, { method: 'POST', headers: { Clave: clave }, signal: AbortSignal.timeout(3000) }).then(r => r.ok).catch(() => false);
+  if (!cede || !await libre(12)) { di('', 'HAY UNA VERSIÓN ANTERIOR DEL PANEL ABIERTA', 'Cierra la otra ventana negra. Esta arrancará sola en cuanto la cierres.'); await libre(Infinity); }
+}
+if (hay && hay === mia) { di('El panel ya está abierto en otra ventana.', LOCAL); abre(); setTimeout(() => process.exit(0), 500); } else {
   process.env.PANEL_GUIA = '1'; await import('./servidor.mjs'); for (let i = 0; i < 40 && !await vive(LOCAL, 1000); i++) await new Promise(o => setTimeout(o, 250));
   di('', `El panel está en marcha: ${LOCAL}`, `Tu clave: ${fs.readFileSync(path.join(datos, 'clave'), 'utf8').trim()}`, `Tus datos están en ${datos}`, '', 'No cierres esta ventana: si la cierras, el panel se para. Para pararlo tú, pulsa Control + C.', SO === 'darwin' ? 'Con el Mac enchufado y la tapa abierta, no se suspenderá mientras tanto.' : 'Si el ordenador se suspende, los pagos no llegan hasta que despierte.');
   if (SO === 'darwin') spawn('caffeinate', ['-s', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {});
