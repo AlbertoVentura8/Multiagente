@@ -65,9 +65,10 @@
     ${cada((q, d) => q.sueno && d < 1 ? `<span class="sue" data-d="${d}" style="${pos(d, q.sueno.a, q.sueno.b)}"><b>${dur(q.sueno.h)}</b></span>` : '')}${cada((q, d) => carriles(q.planes).map(p => `<span class="plan${p.k < 0 ? '' : ` k${p.k}`}" data-d="${d}" data-x="${p.mas ? '' : e(p.x)}" style="${pos(d, p.a, p.b, 60)}"><b>${e(p.t)}${p.mas ? ` y ${p.mas} más` : ''}</b></span>`).join(''))}${cada((q, d) => q.sitios.map(p => `<i class="sitio" style="${pos(d, p.a, p.b, 4)}"></i>`).join(''))}${cada((q, d) => q.pagos.map(p => `<i class="pago" style="left:${f1(X(d * 24 + p.h))}px"></i>`).join(''))}</div>
     <div class="eje" style="width:${W}px" aria-hidden="true">${Array.from({ length: 25 }, (_, i) => { const t = T0 + i * 3, h = i % 8 * 3, d = D.dias[i / 8]; return `<span style="left:${X(t)}px"${h ? '' : ' class="d"'}>${h || (d ? d.corto : '')}</span>`; }).join('')}</div></div></div><div class="aguja" aria-hidden="true"><i></i></div>`;
   };
-  /* Engancha la franja ya pintada. `mueve` recibe la hora que marca la aguja; `t` es dónde empieza, o nada para ir a ahora. */
-  const engancha = (raizF, D, { t = null, entrada = false, mueve, toca, lee }) => {
-    const $ = q => raizF.querySelector(q), c = $('.cinta'), an = $('.aguja'), ag = $('.aguja i'), hora = $('.hora'), que = $('.que'), gr = $('.gr'), ah = $('.ahora'); let pend = 0, anima = 0, previo = '', arrastra = false, T = t ?? D.ahora ?? D.ir ?? 12; const hay = D.ahora !== null;
+  /* Engancha la franja ya pintada. `mueve` recibe la hora que marca la aguja; `t` es dónde empieza, o nada para ir a ahora.
+     Si se vuelve a pintar mientras la aguja se mueve sola, `desde` la deja seguir hasta su sitio: si se parase a medias, el gasto sería el de esa hora. */
+  const engancha = (raizF, D, { t = null, desde = null, entrada = false, mueve, toca, lee }) => {
+    const $ = q => raizF.querySelector(q), c = $('.cinta'), an = $('.aguja'), ag = $('.aguja i'), hora = $('.hora'), que = $('.que'), gr = $('.gr'), ah = $('.ahora'); let pend = 0, anima = 0, previo = '', arrastra = false, meta = null, T = t ?? D.ahora ?? D.ir ?? 12; const hay = D.ahora !== null;
     const pinta = () => {
       pend = 0; T = Math.max(T0, Math.min(T1 - .02, T0 + c.scrollLeft / PX)); const real = hay && Math.abs(T - D.ahora) < .05, [d, h] = parte(real ? D.ahora : T), q = D.dias[d + 1], n = q.nubes(h), k = color(h, q, n);
       an.style.setProperty('--y', `${f1(Y(T, D))}px`); an.classList.toggle('noche', h < q.sale || h > q.pone); an.classList.toggle('nubes', n > .6);
@@ -76,15 +77,16 @@
       if (previo !== hh + y) { previo = hh + y; hora.textContent = hh; que.textContent = y; const g = q.t ? `${Math.round(q.t[Math.floor(h)])}°` : ''; gr.textContent = g; c.setAttribute('aria-valuenow', f1(T)); c.setAttribute('aria-valuetext', [hh, y, g].filter(Boolean).join(', ')); lee?.(p ? ['pago', p.x] : pl ? ['evento', pl.x] : du ? ['dia', d] : ['tiempo', d]); }
       if (ah) ah.hidden = real; mueve?.({ d, h, real, hh, tono: css(k), pasado: hay && !real && T < D.ahora });
     };
-    const ir = (a, ms) => { cancelAnimationFrame(anima); const x = c.scrollLeft, y = X(a), t0 = performance.now(); if (quieto.matches || !ms) { c.scrollLeft = y; return pinta(); } const paso = n => { const p = Math.max(0, Math.min(1, (n - t0) / ms)); c.scrollLeft = x + (y - x) * (1 - (1 - p) ** 3); if (p < 1) anima = requestAnimationFrame(paso); }; anima = requestAnimationFrame(paso); };
+    const para = () => { cancelAnimationFrame(anima); meta = null; };
+    const ir = (a, ms) => { para(); const x = c.scrollLeft, y = X(a), t0 = performance.now(); if (quieto.matches || !ms) { c.scrollLeft = y; return pinta(); } meta = a; const paso = n => { const p = Math.max(0, Math.min(1, (n - t0) / ms)); c.scrollLeft = x + (y - x) * (1 - (1 - p) ** 3); if (p < 1) anima = requestAnimationFrame(paso); else meta = null; }; anima = requestAnimationFrame(paso); };
     c.addEventListener('scroll', () => { pend ||= requestAnimationFrame(pinta); }, { passive: true });
-    c.addEventListener('touchstart', () => cancelAnimationFrame(anima), { passive: true });
-    c.addEventListener('pointerdown', v => { cancelAnimationFrame(anima); arrastra = false; if (v.pointerType !== 'mouse') return; const x = v.clientX, s = c.scrollLeft; c.onpointermove = m => { if (!arrastra) { if (Math.abs(m.clientX - x) < 5) return; arrastra = true; c.setPointerCapture(v.pointerId); } c.scrollLeft = s - (m.clientX - x); }; c.onpointerup = c.onpointercancel = () => { c.onpointermove = null; }; });
+    c.addEventListener('touchstart', para, { passive: true });
+    c.addEventListener('pointerdown', v => { para(); arrastra = false; if (v.pointerType !== 'mouse') return; const x = v.clientX, s = c.scrollLeft; c.onpointermove = m => { if (!arrastra) { if (Math.abs(m.clientX - x) < 5) return; arrastra = true; c.setPointerCapture(v.pointerId); } c.scrollLeft = s - (m.clientX - x); }; c.onpointerup = c.onpointercancel = () => { c.onpointermove = null; }; });
     c.addEventListener('keydown', v => { const p = { ArrowRight: .5, ArrowUp: .5, ArrowLeft: -.5, ArrowDown: -.5, PageUp: 3, PageDown: -3 }[v.key]; if (p || (hay && v.key === 'Home')) { v.preventDefault(); ir(p ? Math.max(T0, Math.min(T1, T + p)) : D.ahora, 160); } });
     /* Un toque abre lo que hay debajo. Los pagos son puntos pequeños: vale el más cercano en toda la parte de abajo. En el cielo vacío, la aguja va a esa hora. */
     c.addEventListener('click', v => { if (arrastra || !toca) return; const r = $('.cielo').getBoundingClientRect(), x = (v.clientX - r.left) / PX + T0, y = v.clientY - r.top; if (x < T0 || x > T1) return; const [d, h] = parte(x), p = y > 137 && [-1, 0, 1].flatMap(i => D.dias[i + 1].pagos.map(q => [Math.abs(i * 24 + q.h - x), q])).sort((a, b) => a[0] - b[0])[0]; if (p && p[0] < .55) return toca('pago', p[1].x); const q = v.target.closest('.plan,.sue'); if (q) return q.dataset.x ? toca('evento', q.dataset.x) : toca('dia', +q.dataset.d); ir(x, 350); });
-    if (ah) ah.onclick = () => ir(D.ahora, 450); if (hay && entrada && !quieto.matches && D.ahora > 1) { c.scrollLeft = X(Math.max(0, D.ahora - 8)); pinta(); ir(D.ahora, 1300); } else ir(T, 0);
-    return { hora: () => hay && Math.abs(T - D.ahora) < .05 ? null : T };
+    if (ah) ah.onclick = () => ir(D.ahora, 450); if (desde !== null) { const a = T; c.scrollLeft = X(desde); pinta(); ir(a, 600); } else if (hay && entrada && !quieto.matches && D.ahora > 1) { c.scrollLeft = X(Math.max(0, D.ahora - 8)); pinta(); ir(D.ahora, 1300); } else ir(T, 0);
+    return { hora: () => { const h = meta ?? T; return hay && Math.abs(h - D.ahora) < .05 ? null : h; }, enMarcha: () => meta === null ? null : T };
   };
 
   /* ── Gráficas ── */

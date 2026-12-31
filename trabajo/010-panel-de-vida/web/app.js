@@ -73,7 +73,7 @@ const tocaF = (c = hoy()) => (k, x) => ve(k, k === 'dia' ? M.mas(c, x) : x), lee
 /* Al mover la franja, la lista cuenta cómo iba el día a esa hora. Lo que no se sabe por horas se queda como está. */
 const enganchaHoy = () => {
   const el = document.querySelector('.franja'), D = datosFranja(), T = Object.fromEntries(['sueno', 'pasos', 'dinero'].map(k => [k, ['v', 'k', 't'].map(x => { const n = document.querySelector(`.lista [data-${x}="${k}"]`); return n && [n, n.textContent]; })])), pon = (k, l) => T[k].forEach((x, i) => { if (!x) return; const n = l?.[i] ?? x[1]; if (x[0].textContent !== n) x[0].textContent = n; });
-  aqui = Z.engancha(el, D, { t: aqui?.hora() ?? null, entrada, toca: tocaF(), lee: leeF(el.querySelector('.lee')), mueve: ({ d, h, tono, pasado, hh }) => {
+  aqui = Z.engancha(el, D, { t: aqui?.hora() ?? null, desde: aqui?.enMarcha() ?? null, entrada, toca: tocaF(), lee: leeF(el.querySelector('.lee')), mueve: ({ d, h, tono, pasado, hh }) => {
     document.body.style.setProperty('--tinte', tono); if (!pasado || d > 0) return ['sueno', 'pasos', 'dinero'].forEach(k => pon(k)); const f = M.mas(hoy(), d), x = elDia(f), n = noche(f), q = V.hm(Math.round(h * 60)), l = x.pagos.filter(m => m.i < 0 && !m.fijo), sin = l.some(m => !m.h);
     pon('sueno', d && n ? [dur(n.h), 'de sueño', n.b === undefined || n.aprox ? 'La noche anterior' : `De ${hm(n.a)} a ${hm(n.b)}`] : null); pon('pasos', d && x.pas !== undefined ? [mil(x.pas), 'pasos ayer', 'El día entero'] : null); pon('dinero', [eurC(sin ? x.gasto : red2(-l.filter(m => m.h <= q).reduce((a, m) => a + m.q, 0)) || 0), d ? 'ayer' : 'hoy', sin ? (T.dinero[1] ? 'El día entero' : d ? 'Gastado ayer' : 'Gastado hoy') : T.dinero[1] ? `Hasta las ${hh}` : `${d ? 'Ayer' : 'Hoy'} a las ${hh}`]);
   } }); entrada = false;
@@ -147,9 +147,9 @@ const HOJAS = {
 /* La hoja lleva una pila: cada ficha se abre encima de la anterior y «Atrás» vuelve al mismo punto. */
 const hoja = $('hoja'), dentro = hoja.querySelector('.cuerpo'), volver = hoja.querySelector('.atras'), cima = () => pila.at(-1), segDe = p => `${p.h}${p.x === undefined ? '' : '*'}`;
 const pintaHoja = (igual = true) => {
-  const p = cima(), h = HOJAS[p.h], y = dentro.scrollTop, ab = [...dentro.querySelectorAll('details')].map(d => d.open), S = h.seg?.(p.x), k = segDe(p), t = igual ? aquiF?.hora() ?? null : null; if (S && !S.some(x => String(x[0]) === String(segs[k]))) segs[k] = String(S[0][0]); const s = segs[k];
+  const p = cima(), h = HOJAS[p.h], y = dentro.scrollTop, ab = [...dentro.querySelectorAll('details')].map(d => d.open), S = h.seg?.(p.x), k = segDe(p), t = igual ? aquiF?.hora() ?? null : null, desde = igual ? aquiF?.enMarcha() ?? null : null; if (S && !S.some(x => String(x[0]) === String(segs[k]))) segs[k] = String(S[0][0]); const s = segs[k];
   $('hoja-t').textContent = typeof h.t === 'function' ? h.t(p.x) : h.t; volver.hidden = pila.length < 2; dentro.innerHTML = h.h(s, p.x); const g = dentro.querySelector('.graf'); if (g) { if (S?.length > 1) g.insertAdjacentHTML('beforebegin', segm(S, s)); h.g(g.querySelector('.plot'), s, p.x); }
-  aquiF = null; const fr = dentro.querySelector('.franja'); if (fr) aquiF = Z.engancha(fr, h.franja(p.x), { t, toca: tocaF(p.x), lee: leeF(fr.querySelector('.lee'), p.x) });
+  aquiF = null; const fr = dentro.querySelector('.franja'); if (fr) aquiF = Z.engancha(fr, h.franja(p.x), { t, desde, toca: tocaF(p.x), lee: leeF(fr.querySelector('.lee'), p.x) });
   if (igual) { dentro.querySelectorAll('details').forEach((d, i) => { d.open = !!ab[i]; }); dentro.scrollTop = y; } else dentro.scrollTop = p.y || 0;
 };
 const mete = clase => { dentro.classList.remove('va', 'viene'); if (clase) { void dentro.offsetWidth; dentro.classList.add(clase); } };
@@ -276,7 +276,9 @@ let ult = hoy(), min0 = reloj(), sucio = false, tocando = false, movido = 0; for
 const late = async () => { if (document.hidden) return; const c = CASA && await casa.trae(), dn = ult !== hoy(); if (otra && !dlg.open && !$('hoja').open && !tocando && sessionStorage.getItem('recargada') !== otra) { sessionStorage.setItem('recargada', otra); return location.reload(); } if (dn) { ult = hoy(); delete demo.d; aqui = null; lun = M.lunes(ult); anio = ult.slice(0, 4); abre(); } if (c && fuera) return pinta(); if (c || dn || reloj() !== min0) sucio = true; if (sucio && !fuera && !dlg.open && !tocando && Date.now() - movido > 1500) { sucio = false; min0 = reloj(); pinta(); } };
 /* Al abrir, el servidor mira el calendario en ese momento: se pregunta otra vez a los pocos segundos para recoger lo que haya cambiado. */
 const vuelve = () => { late(); if (CASA) for (const s of [2500, 6000]) setTimeout(late, s); };
-setInterval(late, CASA ? 10000 : 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) { abre(); vuelve(); } });
+/* Quien vuelve al rato quiere ver el día de ahora, no el punto donde dejó la aguja. */
+let ido = 0; const alRato = () => { if (Date.now() - ido < 12e4) return; aqui = null; if (datos && !fuera && !dlg.open && !tocando) pinta(); else sucio = true; };
+setInterval(late, CASA ? 10000 : 60000); document.addEventListener('visibilitychange', () => { if (document.hidden) { ido = Date.now(); return; } if (ido) alRato(); abre(); vuelve(); });
 const empieza = async s => { if (VISTAS[s?.vista]) { vista = s.vista; txt = String(s.txt || ''); } local.lee(); if (CASA) { if (datos) pinta(); await casa.trae(); if (!datos && !fuera) datos = vacio(); if ('speechSynthesis' in window) voz = t => { speechSynthesis.cancel(); if (t) { const u = new SpeechSynthesisUtterance(t); u.lang = 'es-ES'; speechSynthesis.speak(u); } }; navigator.serviceWorker?.register('sw.js').catch(() => {}); } abre(); pinta(); if (CASA) for (const s of [2500, 6000]) setTimeout(late, s); };
 window.claude?.hot?.snapshot?.(() => ({ vista, txt })); if (window.claude?.hot?.ready) window.claude.hot.ready(empieza); else empieza(window.claude?.hot?.data);
 if (!CASA) { window.claude?.use?.('downloads').then(d => { bajar = d; }).catch(() => {}); window.claude?.use?.('tts').then(t => { if (t) voz = x => { if (x) t.speak(x, { language: 'es' }).catch(() => {}); else t.stop?.(); }; }).catch(() => {}); }
