@@ -1,5 +1,5 @@
 const { test } = require('node:test'), A = require('node:assert/strict');
-globalThis.matchMedia = () => ({ matches: false }); for (const f of ['motor', 'vida', 'almanaque', 'hoy', 'demo', 'piezas']) require(`../web/${f}.js`);
+globalThis.matchMedia = () => ({ matches: false }); for (const f of ['motor', 'vida', 'almanaque', 'hoy', 'demo', 'piezas', 'fondo']) require(`../web/${f}.js`);
 const { Motor: M, Vida: V, Demo } = globalThis, Q = { f: '2026-12-30', h: '10:00' }, HOY = '2026-12-30';
 const lee = t => V.linea(t, Q), pago = (t, i, c) => { const a = lee(t); A.equal(a?.k, 'pago', t); A.equal(a.i, i, t); if (c !== undefined) A.equal(a.c, c, t); return a; };
 
@@ -317,4 +317,37 @@ test('Salud muchas veces al día: los pasos no acaban como pago, los días no se
   A.deepEqual(dia([a('00:45', { sue: 6.4 }), a('07:40', { sue: 7.2 }), a('13:00', { sue: 7.2 }), a('20:30', { sue: 7.2 }), a('23:50', { sue: 6.9 })]), { sue: 7.2, visto: '07:40' }); A.deepEqual(dia([a('05:10', { sue: 4.9 }), a('08:00', { sue: 7.5 })]), { sue: 7.5, visto: '08:00' }); A.deepEqual(dia([a('00:45', { sue: 6.4 })]), {}); A.equal(dia([a('22:00', { sue: 7 })]).sue, 7);
   A.equal(dia([a('10:00', { pas: 900 }), a('23:10', { pas: 9100 }), a('08:00', { pas: 9800 })]).pas, 9800, 'vale el mayor');
   const mil = V.juntar([], Array.from({ length: 900 }, (_, i) => a(V.hm(300 + i), { pas: i * 9 })).concat(Array.from({ length: 900 }, (_, i) => a(V.hm(300 + i), { sue: 7.2 })))); A.ok(mil.length <= 3, `quedan ${mil.length}`); A.deepEqual(V.juntar(mil, mil), mil);
+});
+
+test('ficha de una cita: sitio, notas y enlaces, sin restos de Meet ni enlaces peligrosos', () => {
+  const v = (...l) => M.eventos(cal(cita('DTSTART;TZID=Europe/Madrid:20261230T100000', 'DTEND;TZID=Europe/Madrid:20261230T110000', 'UID:z', 'SUMMARY:Cita', ...l)), ICAL, HOY)[0];
+  const a = v('LOCATION:Calle Mayor 12\\, Madrid', 'DESCRIPTION:Traer <b>DNI</b><br>y las &amp; fotos\\n\\n-::~:~::~:~:~::~:~::-\\nUnirse con Google Meet: https://meet.google.com/abc-defg-hij\\n\\nNo edites esta sección.\\n-::~:~::~:~:~::~:~::-'); A.equal(a.l, 'Calle Mayor 12, Madrid'); A.match(a.n, /^Traer DNI\ny las & fotos/); A.doesNotMatch(a.n, /~|meet\.google/); A.equal(a.v, 'https://meet.google.com/abc-defg-hij');
+  const b = v('URL:javascript:alert(1)', 'DESCRIPTION:<img src=x onerror=alert(1)>hola'); A.ok(!b.u && !b.v); A.equal(b.n, 'hola'); A.equal(v('X-GOOGLE-CONFERENCE:https://meet.google.com/zzz-yyyy-xxx').v, 'https://meet.google.com/zzz-yyyy-xxx'); const c = v(); A.ok(!('l' in c) && !('n' in c) && !('v' in c) && !('u' in c)); A.ok(v('DESCRIPTION:' + 'a'.repeat(3000)).n.length <= 601);
+});
+
+const F = globalThis.Fondo, mv = (f, i, c, x) => ({ f, i, c, d: '', ...x }), ev = (ini, fin, t, x) => ({ t, ini, fin, dia: !ini.includes('T'), ...x }), junta = (movs, apuntes = []) => V.reune({ movs, apuntes, reglas: {} }, HOY).P;
+
+test('cada pago tiene un nombre que aguanta datos nuevos', () => {
+  const l = [mv('2026-12-01', -5, 'BAR SOL'), mv('2026-12-01', -5, 'BAR SOL'), mv('2026-12-02', -7, 'BAR SOL')], P = junta(l), ids = P.l.map(m => F.idMov(P, m)); A.equal(new Set(ids).size, 3); ids.forEach((id, i) => A.equal(F.mov(P, id), P.l[i]));
+  const P2 = junta([mv('2026-11-30', -9, 'OTRO'), ...l]); for (const id of ids) A.equal(F.idMov(P2, F.mov(P2, id)), id); A.equal(F.mov(P, '2020-01-01|-1|nada'), null); A.equal(F.mov(P, ''), null);
+  const E = [ev('2026-12-30T10:00', '2026-12-30T11:00', 'A | B')]; A.equal(F.evento(E, F.idEv(E[0])), E[0]); A.equal(F.evento(E, '2026-12-30T12:00|A | B'), E[0], 'si cambia de hora el mismo día, sigue siendo ella'); A.equal(F.evento(E, '2026-12-29T10:00|A | B'), null);
+});
+
+test('lo que gastas en una cita: mientras dura y una hora después, y solo con pagos con hora', () => {
+  const x = ev('2026-12-29T21:00', '2026-12-29T23:30', 'Cena'), P = junta([], [['20:59', -1], ['21:10', -20], ['23:59', -6]].map(([h, i]) => ({ k: 'pago', f: '2026-12-29', h, i, c: 'BAR SOL' })).concat({ k: 'pago', f: '2026-12-30', h: '00:20', i: -3, c: 'TAXI' }, { k: 'pago', f: '2026-12-30', h: '00:40', i: -9, c: 'TAXI' })); A.deepEqual(F.pagosEn(P, x).map(m => m.i), [-20, -6, -3]); A.deepEqual(F.pagosEn(P, ev('2026-12-29', '2026-12-30', 'Todo el día')), []);
+});
+
+test('ritmo, costumbre y meses de un sitio', () => {
+  const sab = Array.from({ length: 10 }, (_, i) => M.mas('2026-10-17', i * 7)), P = junta(sab.map(f => mv(f, -10, 'BAR SOL'))), s = F.sitio(P, P.l[0].k, HOY); A.equal(s.dia, 'Casi siempre los sábados'); A.equal(s.cada, 7); A.equal(s.veces, 10); A.equal(s.total, 100); A.equal(s.media, 10); A.deepEqual(s.meses.map(x => x.v), [30, 40, 30]);
+  const mitad = sab.flatMap(f => [f, M.mas(f, 4)]), Q2 = junta(mitad.map(f => mv(f, -10, 'BAR SOL'))); A.equal(F.sitio(Q2, Q2.l[0].k, HOY).dia, 'Sobre todo los miércoles y sábados'); const t = junta(Array.from({ length: 21 }, (_, i) => mv(M.mas('2026-12-05', i), -2, 'BAR SOL'))); A.equal(F.sitio(t, t.l[0].k, HOY).dia, '', 'todos los días no es una costumbre');
+  A.equal(F.cada(['2026-01-01', '2026-01-02', '2026-03-01', '2026-03-02', '2026-07-01']), null); A.equal(F.sitio(P, 'no-existe', HOY), null); A.equal(F.otroMes('2026-01', -1), '2025-12'); A.equal(F.otroMes('2026-12', 1), '2027-01'); A.equal(F.finDe('2028-02'), '2028-02-29');
+});
+
+test('buscar: días, meses, importes, planes, sitios y gente', () => {
+  const P = junta([mv('2026-12-01', -31.45, 'MERCADONA'), mv('2026-12-02', -31, 'BAR SOL')]), evs = [ev('2026-11-01T10:00', '2026-11-01T11:00', 'Dentista'), ev('2027-01-04T17:00', '2027-01-04T18:00', 'Dentista', { l: 'Clínica Sur' })], b = q => F.busca(q, { evs, P, gente: [{ n: 'Marta' }], hoy: HOY });
+  A.deepEqual(b('15 de agosto').dias, [['dia', '2026-08-15']]); A.deepEqual(b('octubre 2025').dias, [['mes', '2025-10']]); A.deepEqual(b('mañana').dias, [['dia', '2026-12-31']]); A.deepEqual(b('31 de febrero').dias, []); A.deepEqual(b('31,45').movs.map(m => m.i), [-31.45]); A.equal(b('31').movs.length, 2); A.equal(b('DENTISTA').evs[0].x, evs[1], 'primero la que viene'); A.equal(b('clinica').evs.length, 1); A.equal(b('mercad').sitios[0].n, 'Mercadona'); A.equal(b('marta').gente.length, 1); A.equal(b('a').evs.length, 0); for (const q of ['', ' ', '((', '\\', '.*', '%']) A.doesNotThrow(() => b(q));
+});
+
+test('sueño por tramos con minutos y segundos', () => {
+  const h = t => V.linea(`2026-12-30 08:00 | Sueño ${t}`, Q)?.sue; A.ok(Math.abs(h('12:30\n45:00\n4:02:00'.replace(/\n/g, ' + ')) - 4.99) < .02, String(h('12:30 + 45:00 + 4:02:00'))); A.ok(Math.abs(h('7:12:00') - 7.2) < .01);
 });

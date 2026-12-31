@@ -284,6 +284,14 @@
 
   /* ── Calendario ── */
   const local = d => `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  /* Lo que lleva dentro una cita: dónde, notas y videollamada. Google mete en las notas un bloque suyo con la llamada: se quita y se queda el enlace. Solo pasan enlaces http. */
+  const VIDEO = /https:\/\/(?:meet\.google\.com|(?:[\w-]+\.)*zoom\.us|teams\.microsoft\.com|teams\.live\.com|(?:[\w-]+\.)*webex\.com|whereby\.com|meet\.jit\.si)\/[^\s<>"'\\]+/i, HTTP = /^https?:\/\/[^\s<>"'\\]+$/i, SIGNOS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  const llano = t => String(t || '').replace(/<\s*(br|\/p|\/div|\/li)\b[^>]*>/gi, '\n').replace(/<\/?[a-z][^>]*>/gi, '').replace(/&(#\d{1,6}|\w{2,6});/g, (x, k) => k[0] === '#' ? String.fromCodePoint(Math.min(+k.slice(1), 0x10ffff)) : SIGNOS[k.toLowerCase()] ?? x).replace(/\r/g, '');
+  const ficha = c => {
+    const de = k => { const v = c.getFirstPropertyValue(k); return v === null || v === undefined ? '' : String(v); }, n0 = llano(de('description')), l = llano(de('location')).replace(/\s*\n\s*/g, ', ').trim(), u = de('url').trim(), v = [de('x-google-conference'), l, u, n0].map(t => t.match(VIDEO)?.[0]).find(Boolean) || '';
+    const n = n0.replace(/^-::~[~:]*-?[^]*?(?:^-::~[~:]*-?\s*$|$(?![^]))/gm, '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();
+    return { ...(l && !HTTP.test(l) && { l: l.slice(0, 160) }), ...(v && { v: v.slice(0, 400) }), ...((HTTP.test(u) || HTTP.test(l)) && (HTTP.test(u) ? u : l) !== v && { u: (HTTP.test(u) ? u : l).slice(0, 400) }), ...(n && n !== v && { n: n.length > 600 ? `${n.slice(0, 600).trimEnd()}…` : n }) };
+  };
   /* Cita a cita: si una viene mal escrita se salta y se cuenta en «malas», en vez de perder el calendario entero. */
   const eventos = (texto, ICAL, hoy) => {
     if (!/BEGIN:VCALENDAR/i.test(texto)) throw Error('no es un calendario');
@@ -294,12 +302,13 @@
       if (/^STATUS:CANCELLED/m.test(t) || (!/^(RRULE|RDATE|RECURRENCE-ID)/m.test(t) && (t.match(/^DTSTART[^:\n]*:(\d{8})/m)?.[1] || '9') < viejo)) continue;
       try { const e = new ICAL.Event(lee(t, 'vevent')); if (!e.startDate) throw Error('sin fecha'); if (e.isRecurrenceException()) sueltas.push(e); else base.set(e.uid || `x${base.size}`, e); } catch (x) { mal(x); }
     }
-    const mete = (t, i, f) => { const todoDia = i.isDate, ini = todoDia ? i.toString().slice(0, 10) : local(i.toJSDate()), fin = todoDia ? f.toString().slice(0, 10) : local(f.toJSDate()); if (/NaN/.test(ini + fin)) throw Error('fecha imposible'); if (ini.slice(0, 10) <= b && fin.slice(0, 10) >= a) sale.push({ t: String(t || 'Sin título').slice(0, 120), ini, fin, dia: todoDia }); };
+    const fichas = new Map(), suya = x => { const c = x.component; if (!fichas.has(c)) { let r = {}; try { r = ficha(c); } catch { /* una nota rara no tira la cita */ } fichas.set(c, r); } return fichas.get(c); };
+    const mete = (x, i, f) => { const t = x.summary, todoDia = i.isDate, ini = todoDia ? i.toString().slice(0, 10) : local(i.toJSDate()), fin = todoDia ? f.toString().slice(0, 10) : local(f.toJSDate()); if (/NaN/.test(ini + fin)) throw Error('fecha imposible'); if (ini.slice(0, 10) <= b && fin.slice(0, 10) >= a) sale.push({ t: String(t || 'Sin título').slice(0, 120), ini, fin, dia: todoDia, ...suya(x) }); };
     const solas = sueltas.filter(e => { try { if (!base.has(e.uid)) return true; base.get(e.uid).relateException(e); } catch (x) { mal(x); } return false; });
     for (const e of [...base.values(), ...solas]) try {
-      if (!e.isRecurring()) { mete(e.summary, e.startDate, e.endDate); continue; }
+      if (!e.isRecurring()) { mete(e, e.startDate, e.endDate); continue; }
       const it = e.iterator(); let n, v = 0;
-      while ((n = it.next()) && v++ < 20000) { const f = iso(n.toJSDate()); if (f > b) break; if (f < viejo.replace(/(....)(..)/, '$1-$2-')) continue; const o = e.getOccurrenceDetails(n); mete(o.item.summary, o.startDate, o.endDate); }
+      while ((n = it.next()) && v++ < 20000) { const f = iso(n.toJSDate()); if (f > b) break; if (f < viejo.replace(/(....)(..)/, '$1-$2-')) continue; const o = e.getOccurrenceDetails(n); mete(o.item, o.startDate, o.endDate); }
     } catch (x) { mal(x); }
     if (malas && !sale.length) throw Error(`no entiendo las citas: ${primera}`);
     sale.sort((x, y) => x.ini < y.ini ? -1 : 1); sale.malas = malas; return sale;

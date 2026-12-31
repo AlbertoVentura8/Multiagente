@@ -93,9 +93,18 @@ El panel baja el calendario cada minuto mientras lo tienes delante. Si no ha cam
 
 Si falla una lectura, se queda lo último bueno y se vuelve a intentar cada vez más despacio, hasta un cuarto de hora. Solo se avisa del fallo a la tercera.
 
+## Qué se puede tocar
+
+Todo lo que lleva una flecha se abre, y también lo que hay dentro: del año a un mes, del mes a un día, del día a un pago, del pago a su sitio. La flecha de arriba, o deslizar desde el borde izquierdo, vuelve un paso atrás. La lupa busca planes, sitios, personas, importes y fechas («15 de agosto», «31,45»).
+
+- **La franja del cielo:** tocar un plan, un pago o el sueño abre su detalle. Tocar el cielo vacío lleva la aguja a esa hora.
+- **Las gráficas:** el primer toque enseña el valor y el segundo abre ese día o ese mes.
+- **Un plan** enseña el lugar, las notas y la videollamada, si tu calendario los manda. Se guardan en `calendario.json`, en la misma carpeta que lo demás. Tocar el lugar lo abre en Mapas: solo entonces sale de casa.
+- «Lo que pagaste» en un plan es lo pagado mientras duraba o en la hora siguiente. Es una coincidencia de horas, no algo que diga el banco.
+
 ## El saldo en teoría
 
-Es el último saldo que dijo cada banco más lo que ha pasado después. Sale del extracto, si trae columna de saldo, o de lo que escribas una vez en Dinero, «Saldo», «Escribir o corregir un saldo». No cuenta fondos ni acciones. Una nómina o un recibo posteriores al último extracto faltan hasta que traigas el siguiente, salvo que el banco avise al iPhone.
+Sale en Hoy, al lado de lo gastado. Es el último saldo que dijo cada banco más lo que ha pasado después. Sale del extracto, si trae columna de saldo, o de lo que escribas una vez en Dinero, «Saldo», «Escribir o corregir un saldo». No cuenta fondos ni acciones. Una nómina o un recibo posteriores al último extracto faltan hasta que traigas el siguiente, salvo que el banco avise al iPhone.
 
 Los extractos subidos antes de esta versión no guardaron el saldo: hay que elegir otra vez los mismos archivos. No se duplica nada.
 
@@ -118,6 +127,8 @@ Los extractos subidos antes de esta versión no guardaron el saldo: hay que eleg
 - `web/vida.js`: lectura del diario, casar iPhone y banco, ritmo del mes, patrones, ciclos, sol y luna.
 - `web/almanaque.js`: santos, cambios de hora y festivos nacionales ([artículo 45 del Real Decreto 2001/1983](https://www.boe.es/eli/es/rd/1983/07/28/2001/con)). Los días de santo que no se pudieron confirmar no están.
 - `web/hoy.js`: la frase del día. Cada candidata tiene un peso; gana la mayor.
+- `web/fondo.js`: lo que hay detrás de cada cosa (una cita, un pago, un sitio, un mes, una persona) y la búsqueda. Solo cálculos.
+- `web/detalle.js`: cómo se enseña cada una de esas fichas.
 - `web/piezas.js`: iconos, el cielo de cada hora, la franja y las gráficas. No sabe de dónde salen los datos.
 - `web/app.js`: las tres vistas (Hoy, Semana, Año), las hojas de detalle y Conexiones.
 - `web/demo.js`: datos inventados para el ejemplo.

@@ -78,8 +78,8 @@
     if (banco && !suyo && !/bizum/.test(p)) { c = deBanco(t, d.index, fin); if (/\b(sent|received|enviad[oa]|recibid[oa]|transfer)/.test(p) && !/refund|reembols|devoluci|interest|interes|nomina|salary/.test(p)) c = `Transferencia ${i > 0 ? 'de' : 'a'} ${c || 'otra cuenta'}`; else if (!c && !HECHO.test(p)) return null; } else c = comercio(t, d.index, fin);
     return { k: 'pago', f, h, i, c: c || 'Pago', ...(banco && { banco }), ...(b && { b }) };
   };
-  /* El sueño llega como lo escriba Atajos: «7:12:30», «7 h 12 min», «7 hr, 12 min», «432 min», «25920» segundos, o un trozo por fase, que se suman. */
-  const dura = t => { let h = 0, suelto = 0, traH = false; for (const x of plano(t).matchAll(/(\d{1,2}):(\d\d)(?::(\d\d))?|(\d+(?:[.,]\d+)*)\s*(h(?:oras?|rs?|ours?)?\b|m(?:in(?:utos?|utes?|s)?)?\b|s(?:eg(?:undos?)?|ec(?:onds?|s)?)?\b)?/g)) { if (x[1]) { h += +x[1] + x[2] / 60 + (x[3] || 0) / 3600; continue; } const mil = /^\d{2,3}[.,]\d{3}$/.test(x[4]) && x[5]?.[0] !== 'h', n = mil ? +x[4].replace(/\D/g, '') : numero(x[4]) || 0, u = x[5]?.[0] || (traH && n < 60 ? 'm' : ''); h += u === 'h' ? n : u === 'm' ? n / 60 : u === 's' ? n / 3600 : 0; if (!u) suelto += n; traH = u === 'h'; } return h + (suelto > 1440 ? suelto / 3600 : suelto > 24 ? suelto / 60 : suelto); };
+  /* El sueño llega como lo escriba Atajos: «7:12:30», «7 h 12 min», «7 hr, 12 min», «432 min», «25920» segundos, o un trozo por fase, que se suman. Entre varios trozos, «12:30» son minutos y segundos. */
+  const dura = t => { let h = 0, suelto = 0, traH = false; const enMin = /\+/.test(t) && !/[a-z]/.test(plano(t)) && (/\d:\d\d:\d\d/.test(t) || [...t.matchAll(/(\d{1,2}):\d\d/g)].reduce((a, x) => a + +x[1], 0) > 16); for (const x of plano(t).matchAll(/(\d{1,2}):(\d\d)(?::(\d\d))?|(\d+(?:[.,]\d+)*)\s*(h(?:oras?|rs?|ours?)?\b|m(?:in(?:utos?|utes?|s)?)?\b|s(?:eg(?:undos?)?|ec(?:onds?|s)?)?\b)?/g)) { if (x[1]) { h += x[3] || !enMin ? +x[1] + x[2] / 60 + (x[3] || 0) / 3600 : x[1] / 60 + x[2] / 3600; continue; } const mil = /^\d{2,3}[.,]\d{3}$/.test(x[4]) && x[5]?.[0] !== 'h', n = mil ? +x[4].replace(/\D/g, '') : numero(x[4]) || 0, u = x[5]?.[0] || (traH && n < 60 ? 'm' : ''); h += u === 'h' ? n : u === 'm' ? n / 60 : u === 's' ? n / 3600 : 0; if (!u) suelto += n; traH = u === 'h'; } return h + (suelto > 1440 ? suelto / 3600 : suelto > 24 ? suelto / 60 : suelto); };
   const huella = a => [a.k, a.f, a.h, a.i ?? '', a.c ?? a.s ?? '', a.va ?? '', a.sue ?? '', a.pas ?? ''].join('|');
   const vacia = l => { const t = l.replace(/[\u00a0\u202f]/g, ' '); return !/[^\s|·;,:]/.test(plano(prefijo(sello(t)?.resto ?? t).t).replace(/^[\s|]*(pasos( de)?( ayer)?|sueno)[\s:]*$/, '')); }; /* solo la fecha y las barras: el atajo probado a mano, sin pago, o Salud sin datos */
   /* El archivo del iPhone se relee entero cada vez que crece: lo que ya se entendió no se vuelve a analizar. */
@@ -160,7 +160,7 @@
     if (ahora) for (const [s, h] of ab) if (min(ahora) > min(h)) sale.push({ s, a: min(h), b: min(ahora), abierta: true });
     return sale.filter(x => x.b > x.a);
   };
-  const citas = (evs, f) => M.enDia(evs, f).filter(e => !e.dia).map(e => ({ t: e.t, a: e.ini.slice(0, 10) === f ? min(e.ini.slice(11)) : 0, b: e.fin.slice(0, 10) === f ? min(e.fin.slice(11)) : 1440 })).filter(e => e.b > e.a);
+  const citas = (evs, f) => M.enDia(evs, f).filter(e => !e.dia).map(e => ({ t: e.t, x: `${e.ini}|${e.t}`, a: e.ini.slice(0, 10) === f ? min(e.ini.slice(11)) : 0, b: e.fin.slice(0, 10) === f ? min(e.fin.slice(11)) : 1440 })).filter(e => e.b > e.a);
   const unDia = (P, apuntes, evs, f, ahora) => {
     const s = salud(apuntes, f), pagos = P.l.filter(m => m.f === f && m.cat !== 'nada');
     let sueno = null; if (s.de) { const a = min(s.de), b = min(s.a); sueno = { a: a > b ? 0 : a, b }; } else if (s.sue && s.visto && min(s.visto) < 780) sueno = { a: Math.max(0, min(s.visto) - s.sue * 60), b: min(s.visto), aprox: true };
@@ -241,7 +241,7 @@
 
   /* ── Lo que vuelve cada cierto tiempo: peluquería, dentista, gasolina, Marta ── */
   const ciclos = (P, evs, hoy) => {
-    const g = new Map(), pon = (k, n, f, tipo) => { const x = g.get(k) || { n, tipo, d: new Set() }; x.d.add(f); g.set(k, x); };
+    const g = new Map(), pon = (k, n, f, tipo) => { const x = g.get(k) || { n, tipo, d: new Set(), ...(tipo === 'sitio' && { k: k.slice(1) }) }; x.d.add(f); g.set(k, x); };
     const kf = new Set(P.fijos.map(x => x.k));
     for (const m of P.l) if (m.i < 0 && !m.fijo && !kf.has(m.k) && !['nada', 'bizum', 'efectivo', 'subs', 'casa'].includes(m.cat)) pon('m' + m.k, M.nombre(m.c), m.f, 'sitio');
     for (const e of evs) { const f = e.ini.slice(0, 10); if (f > hoy) continue; const p = e.t.match(/\bcon\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)(?:\s+y\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+))?/); if (p) for (const n of [p[1], p[2]]) if (n) pon('p' + plano(n), n, f, 'persona'); if (!p && !e.dia) pon('e' + plano(e.t), e.t, f, 'cita'); }
@@ -266,7 +266,7 @@
   const anuario = (P, t, a) => {
     const l = P.l.filter(m => m.f.startsWith(a) && m.cat !== 'nada'), sal = l.filter(m => m.i < 0), dd = sal.filter(m => !m.fijo), dias = t.filter(x => x.f.startsWith(a)), con = dias.filter(x => x.g !== undefined);
     const mes = Array.from({ length: 12 }, (_, i) => { const m = `${a}-${p2(i + 1)}`; return { m, dia: red(-dd.filter(x => x.f.startsWith(m)).reduce((s, x) => s + x.q, 0)) || 0, fijo: red(-sal.filter(x => x.fijo && x.f.startsWith(m)).reduce((s, x) => s + x.i, 0)) || 0 }; });
-    const g = new Map(); for (const m of dd) if (!['bizum', 'efectivo'].includes(m.cat)) { const x = g.get(m.k) || { n: M.nombre(m.c), v: 0, t: 0 }; x.v++; x.t -= m.q; g.set(m.k, x); }
+    const g = new Map(); for (const m of dd) if (!['bizum', 'efectivo'].includes(m.cat)) { const x = g.get(m.k) || { k: m.k, n: M.nombre(m.c), v: 0, t: 0 }; x.v++; x.t -= m.q; g.set(m.k, x); }
     let racha = 0, mejor = { n: 0 }; const vale = con.filter(x => !x.antes); for (const x of vale) { racha = x.n ? 0 : racha + 1; if (racha > mejor.n) mejor = { n: racha, f: x.f }; }
     const caro = [...con].sort((x, y) => y.g - x.g)[0], sue = dias.filter(x => x.sue !== undefined), pas = dias.filter(x => x.pas !== undefined);
     const top = caro ? dd.filter(m => m.f === caro.f).sort((x, y) => x.q - y.q)[0] : null;
