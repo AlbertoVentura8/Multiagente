@@ -351,3 +351,11 @@ test('buscar: días, meses, importes, planes, sitios y gente', () => {
 test('sueño por tramos con minutos y segundos', () => {
   const h = t => V.linea(`2026-12-30 08:00 | Sueño ${t}`, Q)?.sue; A.ok(Math.abs(h('12:30\n45:00\n4:02:00'.replace(/\n/g, ' + ')) - 4.99) < .02, String(h('12:30 + 45:00 + 4:02:00'))); A.ok(Math.abs(h('7:12:00') - 7.2) < .01);
 });
+
+/* Con «Fill Missing», el iPhone manda los pasos de hoy y, en otro renglón, un 0 por mañana. */
+test('los pasos en dos renglones, con un cero debajo, son los de hoy', () => {
+  const todo = t => V.diario(t, {}), pas = t => todo(t).apuntes.map(a => [a.f, a.h, a.pas]);
+  A.deepEqual(pas('1 Jan 2027 at 22:13| Pasos 4321\n0\n2 Jan 2027 at 00:28| Pasos \n2 Jan 2027 at 00:55| Pasos 40\n0\n'), [['2027-01-01', '22:13', 4321], ['2027-01-02', '00:55', 40]]);
+  A.deepEqual(pas('2 Jan 2027 at 10:10| Pasos 4.321 count\n0 count'), [['2027-01-02', '10:10', 4321]]);
+  for (const t of ['2 Jan 2027 at 00:10| Pasos 5000\n0', '2 Jan 2027 at 10:10| Pasos 5000\n640', '2 Jan 2027 at 10:10| Pasos 0\n5000']) A.equal(todo(t).mal.length, 1, t);
+});

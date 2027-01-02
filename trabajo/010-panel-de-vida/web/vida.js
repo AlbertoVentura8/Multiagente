@@ -63,7 +63,9 @@
       const v = {}; let x;
       if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d{1,2}):(\d\d)\s*(?:-|–|a)\s*(\d{1,2}):(\d\d)/))) { const a = +x[1] * 60 + +x[2], b = +x[3] * 60 + +x[4], n = (b - a + 1440) % 1440; if (n) { v.sue = red(n / 60); v.de = hm(a); v.a = hm(b); } }
       else if ((x = p.match(/(?:sueno|dormid\w*)[^\d]{0,4}(\d.*?)(?=pasos|pulso|latidos|entreno|ejercicio|·|$)/))) v.sue = red(dura(/pasos(?!\D{0,8}\d)/.test(p) ? x[1].replace(/\s\d[\d.,]*\s*$/, '') : x[1]));
-      if (/pasos[^+]*\d[^+]*\+/.test(p)) return null; /* varios días juntos: no se sabe cuál es cuál */
+      /* Con «Fill Missing», el iPhone manda hoy y, debajo, un 0 por mañana, que aún no ha llegado: vale el primero, si da tiempo a haberlo andado. Con dos números de verdad no se sabe cuál es cuál. */
+      const q = p.match(/pasos[^\d+]{0,4}(\d[\d.,]*)[^\d+]*((?:\+\s*[\d.,]+[^\d+]*)+)$/), andado0 = q && +q[1].replace(/[.,]/g, '');
+      if (/pasos[^+]*\d[^+]*\+/.test(p) && !(q && !/pasos (de )?ayer/.test(p) && /^(?:\+\s*0(?:[.,]0+)?[^\d+]*)+$/.test(q[2]) && (!h || andado0 <= (min(h) + 1) * 180))) return null;
       const ayer = /pasos (de )?ayer/.test(p); if ((x = p.replace(/pasos (de )?ayer/, 'pasos').match(/pasos[^\d]{0,4}(\d[\d.,]*)/)) || (x = p.match(/(\d[\d.,]*)\s*pasos/))) v.pas = Math.round(/^\d+[.,]\d{1,2}$|^\d{4,}[.,]/.test(x[1]) ? numero(x[1]) : +x[1].replace(/[.,]/g, ''));
       if ((x = p.match(/(?:pulso|latidos)[^\d]{0,4}(\d{2,3})/))) v.pul = +x[1];
       if ((x = p.match(/(?:entreno|ejercicio)[^\d]{0,4}(\d{1,3})/))) v.ent = +x[1];
