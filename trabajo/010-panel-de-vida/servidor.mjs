@@ -92,21 +92,34 @@ const cielo = async () => {
 let escrita = 0; const limpio = () => { if (escrita === version) return; const v = version; try { escribe('gastos.csv', V.hojaCsv(todo(), ahora().f)); escrita = v; } catch { fs.rmSync(en(`gastos.csv.${process.pid}.tmp`), { force: true }); } };
 /* ── El archivo del iPhone en iCloud: guarda los pagos aunque este ordenador esté apagado. iCloud lo trae aquí y se mira cada minuto. ── */
 const NUBES = process.env.PANEL_ICLOUD ? [process.env.PANEL_ICLOUD] : process.platform === 'win32' ? ['iCloudDrive', 'iCloud Drive'].map(n => path.join(os.homedir(), n)) : process.platform === 'darwin' ? [path.join(os.homedir(), 'Library', 'Mobile Documents')] : [];
-const nube = { hay: false, carpeta: false, mirado: '', error: '' }, REBUSCA = process.env.PANEL_PRUEBA ? 100 : 3e5; let rutas = [], buscado = 0, marca = '', mirando = false; /* cada atajo puede guardar en una carpeta distinta, iCloud Drive o Shortcuts: se leen todos los diario.txt que haya */
-const busca = async (d, hondo = 3) => { let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return []; } const sale = l.filter(x => x.isFile() && /^diario( \d+)?\.txt$/i.test(x.name)).map(x => path.join(d, x.name)); if (hondo) for (const x of l.slice(0, 500)) if (x.isDirectory()) sale.push(...await busca(path.join(d, x.name), hondo - 1)); return sale; };
+const nube = { hay: false, carpeta: false, mirado: '', error: '' }, REBUSCA = process.env.PANEL_PRUEBA ? 100 : 3e5; let rutas = [], buscado = 0, marca = '', dicho = null, mirando = false; /* cada atajo puede guardar en una carpeta distinta, iCloud Drive o Shortcuts: se leen todos los diario.txt que haya */
+/* En Windows, lo que trae iCloud sale como enlace, no como archivo ni carpeta: hay que preguntar qué es. Las carpetas de Atajos, primero. */
+const esCosa = async (d, x) => { if (x.isFile()) return 'f'; if (x.isDirectory()) return 'd'; if (!x.isSymbolicLink()) return ''; try { const s = await fs.promises.stat(path.join(d, x.name)); return s.isFile() ? 'f' : s.isDirectory() ? 'd' : ''; } catch { return ''; } };
+/* Por capas y con tope de carpetas: un iCloud con miles no puede dejar el panel esperando. */
+const busca = async raiz => {
+  const sale = [], va = x => /shortcuts|atajos|workflow/i.test(x.name) ? 0 : 1; let capa = [raiz], quedan = 400;
+  for (let hondo = 0; hondo < 4 && capa.length; hondo++) { const baja = [];
+    for (const d of capa) { if (!quedan--) return sale; let l; try { l = await fs.promises.readdir(d, { withFileTypes: true }); } catch { continue; }
+      for (const x of l) if (/^diario( \d+)?\.txt$/i.test(x.name) && await esCosa(d, x) === 'f') sale.push(path.join(d, x.name));
+      if (hondo < 3) for (const x of l) if ((x.isDirectory() || (x.isSymbolicLink() && !/\.[a-z0-9]{2,5}$/i.test(x.name))) && baja.length < 400 + !va(x) && await esCosa(d, x) === 'd') baja.push([va(x), path.join(d, x.name)]); }
+    capa = baja.sort((a, b) => a[0] - b[0]).map(x => x[1]); }
+  return sale;
+};
+const corta = x => { const b = NUBES.find(d => x.startsWith(d + path.sep)); return (b ? path.relative(b, x) : x).split(path.sep).join('/').replace(/^iCloud~is~workflow~my~workflows(\/Documents)?/, 'Shortcuts'); };
 const archivo = async () => {
   if (mirando || !NUBES.length) return; mirando = true;
   try {
-    const antes = JSON.stringify([nube.hay, nube.carpeta, nube.error]); nube.carpeta = NUBES.some(d => fs.existsSync(d));
+    const antes = JSON.stringify([nube.hay, nube.carpeta, nube.error, nube.archivos]); nube.carpeta = NUBES.some(d => fs.existsSync(d));
     if (!rutas.length || Date.now() - buscado > REBUSCA || !rutas.every(x => fs.existsSync(x))) { rutas = [...new Set((await Promise.all(NUBES.map(d => busca(d)))).flat())].sort(); buscado = Date.now(); } nube.hay = rutas.length > 0;
+    const vistas = rutas.map(corta).join(', '); if (vistas !== dicho) { dicho = vistas; console.log(vistas ? `iCloud: leo ${vistas}` : 'iCloud: no encuentro diario.txt.'); }
     if (rutas.length) try {
       const pesos = await Promise.all(rutas.map(x => fs.promises.stat(x))), m = pesos.map((s, i) => `${rutas[i]}-${s.size}-${s.mtimeMs}`).join(); if (pesos.some(s => s.size > 2e7)) throw Error('es demasiado grande');
       if (m !== marca) {
-        const textos = await Promise.all(rutas.map(async x => (await fs.promises.readFile(x, 'utf8')).replace(/^\ufeff/, ''))), lineas = {}, sinVer = textos.map((t, i) => { const l = t.split(/\r?\n/), n = l.length - 1, v = typeof estado.miradas === 'object' ? estado.miradas[rutas[i]] || 0 : estado.miradas || 0; lineas[rutas[i]] = n; return l.slice(v > n ? 0 : v).join('\n'); }).join('\n');
-        const { nuevos } = apunta(textos.join('\n'), sinVer); marca = m; if (JSON.stringify(lineas) !== JSON.stringify(estado.miradas)) { estado.miradas = lineas; escribe('estado.json', JSON.stringify(estado)); } if (nuevos.length) console.log(`iCloud: ${nuevos.length} ${nuevos.length === 1 ? 'apunte nuevo' : 'apuntes nuevos'}.`); }
+        let fallo = null; const textos = await Promise.all(rutas.map(x => fs.promises.readFile(x, 'utf8').then(t => t.replace(/^\ufeff/, ''), e => { fallo = e; return null; }))), lineas = {}, sinVer = textos.map((t, i) => { if (t === null) { if (estado.miradas?.[rutas[i]]) lineas[rutas[i]] = estado.miradas[rutas[i]]; return ''; } const l = t.split(/\r?\n/), n = l.length - 1, v = typeof estado.miradas === 'object' ? estado.miradas[rutas[i]] || 0 : estado.miradas || 0; lineas[rutas[i]] = n; return l.slice(v > n ? 0 : v).join('\n'); }).join('\n');
+        const { nuevos } = apunta(textos.filter(t => t !== null).join('\n'), sinVer); marca = fallo ? '' : m; nube.archivos = rutas.map((x, i) => ({ n: corta(x), u: textos[i] === null ? null : textos[i].split(/\r?\n/).reduce((a, l) => { const k = V.sello(l.split('|')[0]); return k?.f ? `${k.f}T${k.h || '00:00'}` : a; }, '') })); if (JSON.stringify(lineas) !== JSON.stringify(estado.miradas)) { estado.miradas = lineas; escribe('estado.json', JSON.stringify(estado)); } if (nuevos.length) console.log(`iCloud: ${nuevos.length} ${nuevos.length === 1 ? 'apunte nuevo' : 'apuntes nuevos'}.`); if (fallo) throw fallo; }
       nube.error = ''; nube.mirado = new Date().toISOString();
-    } catch (e) { nube.error = `No se ha podido leer (${String(e.code || e.message).slice(0, 60)}). Se vuelve a intentar solo.`; }
-    if (JSON.stringify([nube.hay, nube.carpeta, nube.error]) !== antes) cambia();
+    } catch (e) { nube.error = `No se ha podido leer (${String(e.code || e.message).slice(0, 60)}). ${process.platform === 'win32' ? 'Mira que la app de iCloud esté abierta. ' : ''}Se vuelve a intentar solo.`; }
+    if (JSON.stringify([nube.hay, nube.carpeta, nube.error, nube.archivos]) !== antes) cambia();
   } finally { mirando = false; }
 };
 const copia = () => { const d = en('copias'), n = `panel-${ahora().f}.json`; fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (fs.existsSync(path.join(d, n))) return; fs.writeFileSync(path.join(d, n), JSON.stringify({ ...panel, calendarios: [], diario: apuntes.map(renglon).join('') }), { mode: 0o600 }); fs.readdirSync(d).filter(x => /^panel-.*\.json$/.test(x)).sort().slice(0, -30).forEach(x => fs.rmSync(path.join(d, x))); };

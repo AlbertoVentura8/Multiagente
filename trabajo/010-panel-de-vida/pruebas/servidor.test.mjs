@@ -127,3 +127,14 @@ test('muchas claves malas seguidas frenan, pero el móvil que ya entró sigue', 
   const c = (await pide('/entrar', { method: 'POST', body: CLAVE, sin: true })).headers.get('set-cookie').split(';')[0]; for (let i = 0; i < 25; i++) await pide('/api/datos', { sin: true, headers: { Clave: 'x' + i } });
   A.equal((await pide('/api/datos')).status, 401); A.equal((await pide('/api/datos', { sin: true, headers: { Cookie: c } })).status, 200);
 });
+
+/* En Windows, Node ve como enlace todo lo que trae iCloud, carpetas incluidas. Aquí se imita con enlaces de verdad. */
+test('lo que iCloud deja en Windows también se lee, aunque parezca un enlace', async () => {
+  const D = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-nube-')), real = path.join(D, 'real'), ic = path.join(D, 'iCloudDrive'); fs.mkdirSync(path.join(real, 'Shortcuts'), { recursive: true }); fs.mkdirSync(path.join(real, 'sh')); fs.mkdirSync(ic);
+  fs.writeFileSync(path.join(real, 'pagos.txt'), '11 Dec 2026 at 10:00| 5,00 €| Bar Enlace\n'); fs.writeFileSync(path.join(real, 'pasos.txt'), '11 Dec 2026 at 11:00| Pasos 777 count\n');
+  fs.symlinkSync(path.join(real, 'pagos.txt'), path.join(ic, 'diario.txt')); fs.symlinkSync(path.join(real, 'pasos.txt'), path.join(real, 'sh', 'diario.txt')); fs.symlinkSync(path.join(real, 'sh'), path.join(ic, 'Shortcuts')); fs.symlinkSync(ic, path.join(ic, 'bucle')); fs.symlinkSync(path.join(D, 'roto'), path.join(ic, 'roto')); for (let i = 0; i < 600; i++) fs.mkdirSync(path.join(ic, `a${i}`));
+  const x = spawn(process.execPath, [path.join(RAIZ, 'servidor.mjs')], { env: { ...process.env, PANEL_DATOS: path.join(D, 'd'), PANEL_PUERTO: '0', PANEL_PRUEBA: '1', PANEL_CADA: '60', PANEL_ICLOUD: ic, PANEL_TIEMPO: 'http://127.0.0.1:9' } }); let dicho = '';
+  try { const b = await new Promise(ok => x.stdout.on('data', d => { dicho += d; const m = dicho.match(/http:\S+/); if (m) ok(m[0]); })), c = fs.readFileSync(path.join(D, 'd', 'clave'), 'utf8').trim(), lee = async () => (await fetch(`${b}/api/datos`, { headers: { Clave: c } })).json(); let d; for (let i = 0; i < 80; i++) { d = await lee(); if (d.apuntes.length === 2) break; await new Promise(o => setTimeout(o, 50)); }
+    A.deepEqual(d.apuntes.map(a => a.c || a.pas), ['Bar Enlace', 777]); A.equal(d.nube.error, ''); A.deepEqual(d.nube.archivos.filter(y => !y.n.startsWith('bucle')), [{ n: 'Shortcuts/diario.txt', u: '2026-12-11T11:00' }, { n: 'diario.txt', u: '2026-12-11T10:00' }]); A.match(dicho, /iCloud: leo .*Shortcuts\/diario\.txt/);
+  } finally { x.kill(); fs.rmSync(D, { recursive: true, force: true }); }
+});
